@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	app := chi.NewRouter()
+	r := chi.NewRouter()
 	if err := godotenv.Load(); err != nil {
 		log.Println("could not load .env file")
 	}
@@ -28,9 +28,9 @@ func main() {
 		log.Fatal(err)
 	}
 
-	app.Use(middleware.Logger)
-	app.Get("/", func(w http.ResponseWriter, r *http.Request) {
+	r.Use(middleware.Logger)
+	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
         w.Write([]byte("Hello World!"))
     })
-    http.ListenAndServe(":3000", app)
+    http.ListenAndServe(":3000", r)
 }
