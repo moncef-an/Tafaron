@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Git et éditeurs
+.git
+.gitignore
+.idea
+.vscode
+
+# Docker lui-même
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# Fichiers générés
+bin/
+tmp/
+*.log
+*.test
+coverage.out
+
+# Documentation
+*.md
