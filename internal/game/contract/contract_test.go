@@ -57,3 +57,41 @@ func TestContract_IsInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestContract_DataValid(t *testing.T) {
+	validContracts := []Contract{
+		RoiDeCoeur,
+		LesPlis,
+		LesDames,
+		LesCoeurs,
+		Reussite,
+		Salade,
+	}
+
+	for _, c := range validContracts {
+		data, ok := c.Data()
+		if !ok {
+			t.Errorf("Expected Data() to return ok=true for valid contract %v", c)
+		}
+		if data.Name == "" {
+			t.Errorf("Expected Name to be non-empty for contract %v", c)
+		}
+		if data.Description == "" {
+			t.Errorf("Expected Description to be non-empty for contract %v", c)
+		}
+		if data.Contract != c {
+			t.Errorf("Expected Data.Contract to match contract %v", c)
+		}
+	}
+}
+
+func TestContract_DataInvalid(t *testing.T) {
+	invalidContracts := []Contract{0, -1, 7, 99}
+
+	for _, c := range invalidContracts {
+		_, ok := c.Data()
+		if ok {
+			t.Errorf("Expected Data() to return ok=false for invalid contract %v", c)
+		}
+	}
+}

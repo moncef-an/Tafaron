@@ -35,3 +35,5 @@ func (c Contract) String() string {
 		return fmt.Sprintf("Unknown (%d)", c)
 	}
 }
+
+

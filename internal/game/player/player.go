@@ -1,6 +1,10 @@
 package player
 
-import "github.com/moncef-an/Tafaron/internal/game/deck"
+import (
+	"fmt"
+
+	"github.com/moncef-an/Tafaron/internal/game/deck"
+)
 
 type Player struct {
 	ID       string
@@ -13,13 +17,30 @@ type Player struct {
 type Position int
 
 const (
-	North Position = 0
-	East  Position = 1
-	South Position = 2
-	West  Position = 3
+	North Position = iota 
+	East  
+	South 
+	West  
 )
 
 func NextPosition(position Position)Position{
 	next := (position + 1) %4
 	return next
+}
+
+
+func (p Position) String() string {
+	switch p {
+	case North:
+		return "North"
+	case East:
+		return "East"
+	case South:
+		return "South"
+	case West:
+		return "West"
+	default:
+		return fmt.Sprintf("Unknown (%d)", p)
+	}
+
 }
