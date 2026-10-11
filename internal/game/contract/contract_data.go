@@ -1,6 +1,5 @@
 package contract
 
-
 type ContractData struct {
 	Contract    Contract
 	Name        string
@@ -8,7 +7,7 @@ type ContractData struct {
 	TotalPoints int
 }
 
-var ContractRegestry = map[Contract]ContractData{
+var contractRegestry = map[Contract]ContractData{
 	RoiDeCoeur: {
 		Contract:    RoiDeCoeur,
 		Name:        "Roi de cœur",
@@ -48,7 +47,7 @@ var ContractRegestry = map[Contract]ContractData{
 }
 
 func (c Contract) Data() (ContractData, bool) {
-	meta,ok := ContractRegestry[c]
-	return meta , ok  
+	meta, ok := contractRegestry[c]
+	return meta, ok
 
 }

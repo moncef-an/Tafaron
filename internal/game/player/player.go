@@ -17,17 +17,16 @@ type Player struct {
 type Position int
 
 const (
-	North Position = iota 
-	East  
-	South 
-	West  
+	North Position = iota
+	East
+	South
+	West
 )
 
-func NextPosition(position Position)Position{
-	next := (position + 1) %4
+func NextPosition(position Position) Position {
+	next := (position + 1) % 4
 	return next
 }
-
 
 func (p Position) String() string {
 	switch p {
@@ -43,4 +42,8 @@ func (p Position) String() string {
 		return fmt.Sprintf("Unknown (%d)", p)
 	}
 
+}
+
+func (p Position) IsValid() bool {
+	return p >= North && p <= West
 }
