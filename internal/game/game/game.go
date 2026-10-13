@@ -5,7 +5,6 @@ import (
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
-
 type Game struct {
 	// Players are the four seats at the table.
 	Players [4]player.Player
@@ -43,6 +42,28 @@ func NewGame(players [4]player.Player) *Game {
 
 	return &Game{
 		Players:         players,
+		Status:          Waiting,
 		PlayedContracts: played,
 	}
+}
+
+func (g *Game) IsValid() bool {
+	if g == nil {
+		return false
+	}
+	if !g.Status.IsValid() {
+		return false
+	}
+	if !g.Announcer.IsValid() {
+		return false
+	}
+	for i, p := range g.Players {
+		if p.Position != allPositions[i] {
+			return false
+		}
+	}
+	if g.Status == Playing && !g.CurrentContract.IsValid() {
+		return false
+	}
+	return true
 }

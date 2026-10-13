@@ -39,3 +39,107 @@ func TestGame_PlayedContracts_AreIsolatedPerAnnouncer(t *testing.T) {
 		}
 	}
 }
+
+func TestGame_IsValid_NilGame(t *testing.T) {
+	var g *Game
+	if g.IsValid() {
+		t.Error("Expected nil game to be invalid")
+	}
+}
+
+func TestGame_IsValid_ValidGame(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "Player 1"},
+		{Position: player.East, Name: "Player 2"},
+		{Position: player.South, Name: "Player 3"},
+		{Position: player.West, Name: "Player 4"},
+	}
+
+	g := NewGame(players)
+	g.Status = Waiting
+	g.Announcer = player.North
+
+	if !g.IsValid() {
+		t.Error("Expected game to be valid, but got invalid")
+	}
+}
+
+func TestGame_IsValid_InvalidStatus(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "Player 1"},
+		{Position: player.East, Name: "Player 2"},
+		{Position: player.South, Name: "Player 3"},
+		{Position: player.West, Name: "Player 4"},
+	}
+
+	g := NewGame(players)
+	g.Status = GameStatus(99)
+	g.Announcer = player.North
+
+	if g.IsValid() {
+		t.Error("Expected game with invalid status to be invalid")
+	}
+}
+
+func TestNewGame_InitializesStatusToWaiting(t *testing.T) {
+	g := NewGame([4]player.Player{})
+	if g.Status != Waiting {
+		t.Fatalf("expected Status to be Waiting, got %v", g.Status)
+	}
+}
+
+func TestGame_IsValid_PlayingStatus_InvalidContract(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "Player 1"},
+		{Position: player.East, Name: "Player 2"},
+		{Position: player.South, Name: "Player 3"},
+		{Position: player.West, Name: "Player 4"},
+	}
+
+	g := NewGame(players)
+	g.Status = Playing
+	g.Announcer = player.North
+	g.CurrentContract = contract.Contract(0)
+
+	if g.IsValid() {
+		t.Error("Expected game in Playing status with invalid contract to be invalid")
+	}
+}
+
+func TestGame_IsValid_PlayingStatus_ValidContract(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "Player 1"},
+		{Position: player.East, Name: "Player 2"},
+		{Position: player.South, Name: "Player 3"},
+		{Position: player.West, Name: "Player 4"},
+	}
+
+	g := NewGame(players)
+	g.Status = Playing
+	g.Announcer = player.North
+	g.CurrentContract = contract.RoiDeCoeur
+
+	if !g.IsValid() {
+		t.Error("Expected game in Playing status with valid contract (RoiDeCoeur) to be valid")
+	}
+}
+
+func TestGame_IsValid_PlayerPositionMismatch(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "Player 1"},
+		{Position: player.East, Name: "Player 2"},
+		{Position: player.South, Name: "Player 3"},
+		{Position: player.West, Name: "Player 4"},
+	}
+
+	g := NewGame(players)
+	g.Status = Waiting
+	g.Announcer = player.North
+
+	// Modify a player's Position field so that it mismatches their array slot index
+	g.Players[1].Position = player.West
+
+	if g.IsValid() {
+		t.Error("Expected game with player position mismatch to be invalid")
+	}
+}
