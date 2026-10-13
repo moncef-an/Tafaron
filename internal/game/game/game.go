@@ -1,15 +1,22 @@
 package game
 
 import (
+	"errors"
+
 	"github.com/moncef-an/Tafaron/internal/game/contract"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
-type Game struct {
-	// Players are the four seats at the table.
-	Players [4]player.Player
+var (
+	ErrNilGame          = errors.New("game is nil")
+	ErrInvalidStatus    = errors.New("game status must be Waiting to select a contract")
+	ErrInvalidAnnouncer = errors.New("invalid announcer position")
+	ErrInvalidContract  = errors.New("contract is invalid")
+	ErrContractPlayed   = errors.New("contract has already been played by this announcer")
+)
 
-	// Announcer is the position of the current announcer.
+type Game struct {
+	Players   [4]player.Player
 	Announcer player.Position
 
 	// CurrentContract is the contract currently being played.
@@ -66,4 +73,60 @@ func (g *Game) IsValid() bool {
 		return false
 	}
 	return true
+}
+
+func (g *Game) RemainingContracts(pos player.Position) []contract.Contract {
+	if g == nil || !pos.IsValid() {
+		return nil
+	}
+
+	allContracts := []contract.Contract{
+		contract.RoiDeCoeur,
+		contract.LesPlis,
+		contract.LesDames,
+		contract.LesCoeurs,
+		contract.Reussite,
+		contract.Salade,
+	}
+
+	playedMap := g.PlayedContracts[pos]
+	var remaining []contract.Contract
+
+	for _, c := range allContracts {
+		if playedMap == nil || !playedMap[c] {
+			remaining = append(remaining, c)
+		}
+	}
+
+	return remaining
+}
+
+func (g *Game) SelectContract(c contract.Contract) error {
+	if g == nil {
+		return ErrNilGame
+	}
+	if g.Status != Waiting {
+		return ErrInvalidStatus
+	}
+	if !g.Announcer.IsValid() {
+		return ErrInvalidAnnouncer
+	}
+	if !c.IsValid() {
+		return ErrInvalidContract
+	}
+	if g.PlayedContracts != nil && g.PlayedContracts[g.Announcer][c] {
+		return ErrContractPlayed
+	}
+
+	if g.PlayedContracts == nil {
+		g.PlayedContracts = make(map[player.Position]map[contract.Contract]bool)
+	}
+	if g.PlayedContracts[g.Announcer] == nil {
+		g.PlayedContracts[g.Announcer] = make(map[contract.Contract]bool)
+	}
+	g.PlayedContracts[g.Announcer][c] = true
+	g.CurrentContract = c
+	g.Status = Playing
+
+	return nil
 }
