@@ -1,27 +1,31 @@
 package card
 
-type suit int
-type rank int
+type Suit int
+type Rank int
+
+// Backwards-compatible aliases
+type suit = Suit
+type rank = Rank
 
 const (
-	Trefle  suit = 0
-	Coeur   suit = 1
-	Carreau suit = 2
-	Pique   suit = 3
+	Trefle  Suit = 0
+	Coeur   Suit = 1
+	Carreau Suit = 2
+	Pique   Suit = 3
 )
 
 const (
-	Sept  rank = 1
-	Huit  rank = 2
-	Neuf  rank = 3
-	Dix   rank = 4
-	Valet rank = 5
-	Dame  rank = 6
-	Roi   rank = 7
-	As    rank = 8
+	Sept  Rank = 1
+	Huit  Rank = 2
+	Neuf  Rank = 3
+	Dix   Rank = 4
+	Valet Rank = 5
+	Dame  Rank = 6
+	Roi   Rank = 7
+	As    Rank = 8
 )
 
 type Card struct {
-	Suit suit
-	Rank rank
+	Suit Suit
+	Rank Rank
 }

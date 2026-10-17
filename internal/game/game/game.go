@@ -3,7 +3,9 @@ package game
 import (
 	"errors"
 
+	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
+	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
@@ -13,11 +15,17 @@ var (
 	ErrInvalidAnnouncer = errors.New("invalid announcer position")
 	ErrInvalidContract  = errors.New("contract is invalid")
 	ErrContractPlayed   = errors.New("contract has already been played by this announcer")
+	ErrDealAlreadyDealt = errors.New("cards already dealt for current deal")
+	ErrInvalidDeck      = errors.New("deck must contain 32 cards")
+	ErrGameFinished     = errors.New("game is already finished")
 )
 
 type Game struct {
 	Players   [4]player.Player
 	Announcer player.Position
+
+	// CurrentTurn is the position of the player whose turn it is to act.
+	CurrentTurn player.Position
 
 	// CurrentContract is the contract currently being played.
 	CurrentContract contract.Contract
@@ -127,6 +135,77 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.PlayedContracts[g.Announcer][c] = true
 	g.CurrentContract = c
 	g.Status = Playing
+	g.CurrentTurn = g.Announcer
 
 	return nil
+}
+
+// DealCards distributes 8 cards to each player's hand.
+// If d is nil or empty, a fresh 32-card deck is created and shuffled.
+// If a non-empty deck is provided, it must contain exactly 32 cards.
+// If cards have already been dealt for this deal, ErrDealAlreadyDealt is returned.
+// When called in Playing status, CurrentTurn is initialized to the Announcer.
+func (g *Game) DealCards(d deck.Deck) error {
+	if g == nil {
+		return ErrNilGame
+	}
+	if g.Status == Finished {
+		return ErrGameFinished
+	}
+	for _, p := range g.Players {
+		if len(p.Hand) > 0 {
+			return ErrDealAlreadyDealt
+		}
+	}
+
+	if len(d) == 0 {
+		d = deck.NewDeck()
+		d.Shuffle()
+	} else if len(d) != 32 {
+		return ErrInvalidDeck
+	}
+
+	hands, err := d.Deal()
+	if err != nil {
+		return err
+	}
+
+	for i := 0; i < len(g.Players); i++ {
+		g.Players[i].Hand = hands[i]
+	}
+
+	if g.Status == Playing {
+		g.CurrentTurn = g.Announcer
+	}
+
+	return nil
+}
+
+// DetermineFirstAnnouncer determines the starting announcer for a match
+// based on the King of Hearts rule:
+// The player dealt the King of Hearts is the shuffler (last announcer),
+// and the first announcer is the player immediately following the shuffler
+// in turn order (player.NextPosition(shuffler)).
+func DetermineFirstAnnouncer(hands [4]deck.Hand) (player.Position, error) {
+	kingOfHearts := card.Card{Suit: card.Coeur, Rank: card.Roi}
+	foundCount := 0
+	var shuffler player.Position
+
+	for i, h := range hands {
+		if len(h) != 8 {
+			return player.North, errors.New("each player hand must contain exactly 8 cards")
+		}
+		for _, c := range h {
+			if c == kingOfHearts {
+				foundCount++
+				shuffler = allPositions[i]
+			}
+		}
+	}
+
+	if foundCount != 1 {
+		return player.North, errors.New("hands must contain exactly one King of Hearts")
+	}
+
+	return player.NextPosition(shuffler), nil
 }

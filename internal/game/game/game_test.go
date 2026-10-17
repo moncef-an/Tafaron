@@ -4,7 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
+	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
@@ -406,5 +408,255 @@ func TestGame_SelectContract_AnnouncerIndependence(t *testing.T) {
 	}
 	if !g.PlayedContracts[player.East][contract.RoiDeCoeur] {
 		t.Error("Expected contract to remain recorded in PlayedContracts for East")
+	}
+}
+
+func TestDealCards_DefaultShuffledDeck(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "P1"},
+		{Position: player.East, Name: "P2"},
+		{Position: player.South, Name: "P3"},
+		{Position: player.West, Name: "P4"},
+	}
+	g := NewGame(players)
+	g.Announcer = player.North
+
+	err := g.DealCards(nil)
+	if err != nil {
+		t.Fatalf("unexpected error from DealCards(nil): %v", err)
+	}
+
+	seen := make(map[card.Card]bool)
+	totalCards := 0
+	for i, p := range g.Players {
+		if len(p.Hand) != 8 {
+			t.Errorf("expected player %d to have 8 cards, got %d", i, len(p.Hand))
+		}
+		for _, c := range p.Hand {
+			if seen[c] {
+				t.Errorf("duplicate card found across hands: %v", c)
+			}
+			seen[c] = true
+			totalCards++
+		}
+	}
+
+	if totalCards != 32 {
+		t.Errorf("expected 32 cards dealt in total, got %d", totalCards)
+	}
+}
+
+func TestDealCards_DeterministicDeck(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "P1"},
+		{Position: player.East, Name: "P2"},
+		{Position: player.South, Name: "P3"},
+		{Position: player.West, Name: "P4"},
+	}
+	g := NewGame(players)
+	g.Announcer = player.North
+
+	d := deck.NewDeck()
+	err := g.DealCards(d)
+	if err != nil {
+		t.Fatalf("unexpected error from DealCards(d): %v", err)
+	}
+
+	// Hand 0 should contain the first 8 cards of d
+	for j := 0; j < 8; j++ {
+		if g.Players[0].Hand[j] != d[j] {
+			t.Errorf("hand 0 card %d = %v, want %v", j, g.Players[0].Hand[j], d[j])
+		}
+	}
+}
+
+func TestDealCards_SliceIndependence(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "P1"},
+		{Position: player.East, Name: "P2"},
+		{Position: player.South, Name: "P3"},
+		{Position: player.West, Name: "P4"},
+	}
+	g := NewGame(players)
+	g.Announcer = player.North
+
+	d := deck.NewDeck()
+	err := g.DealCards(d)
+	if err != nil {
+		t.Fatalf("unexpected error from DealCards(d): %v", err)
+	}
+
+	// Mutate player 0's hand
+	origCard := g.Players[0].Hand[0]
+	g.Players[0].Hand[0] = card.Card{Suit: card.Suit(99), Rank: card.Rank(99)}
+
+	// Ensure source deck is untouched
+	if d[0] != origCard {
+		t.Errorf("source deck was mutated, slice aliased")
+	}
+	// Ensure other players are untouched
+	if g.Players[1].Hand[0] == g.Players[0].Hand[0] {
+		t.Errorf("player 1 hand was affected by player 0 mutation")
+	}
+}
+
+func TestDealCards_CurrentTurnInitialization(t *testing.T) {
+	// Case A: DealCards in Waiting, then SelectContract
+	players := [4]player.Player{
+		{Position: player.North, Name: "P1"},
+		{Position: player.East, Name: "P2"},
+		{Position: player.South, Name: "P3"},
+		{Position: player.West, Name: "P4"},
+	}
+	g := NewGame(players)
+	g.Announcer = player.East
+
+	if err := g.DealCards(nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := g.SelectContract(contract.RoiDeCoeur); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if g.CurrentTurn != player.East {
+		t.Errorf("expected CurrentTurn = East, got %v", g.CurrentTurn)
+	}
+
+	// Case B: SelectContract first, then DealCards
+	g2 := NewGame(players)
+	g2.Announcer = player.South
+	if err := g2.SelectContract(contract.RoiDeCoeur); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := g2.DealCards(nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if g2.CurrentTurn != player.South {
+		t.Errorf("expected CurrentTurn = South, got %v", g2.CurrentTurn)
+	}
+}
+
+func TestDealCards_Errors(t *testing.T) {
+	var nilGame *Game
+	if err := nilGame.DealCards(nil); !errors.Is(err, ErrNilGame) {
+		t.Errorf("expected ErrNilGame, got %v", err)
+	}
+
+	players := [4]player.Player{
+		{Position: player.North, Name: "P1"},
+		{Position: player.East, Name: "P2"},
+		{Position: player.South, Name: "P3"},
+		{Position: player.West, Name: "P4"},
+	}
+	g := NewGame(players)
+	g.Status = Finished
+	if err := g.DealCards(nil); !errors.Is(err, ErrGameFinished) {
+		t.Errorf("expected ErrGameFinished, got %v", err)
+	}
+
+	g2 := NewGame(players)
+	invalidDeck := deck.Deck{card.Card{Suit: card.Coeur, Rank: card.Roi}}
+	if err := g2.DealCards(invalidDeck); !errors.Is(err, ErrInvalidDeck) {
+		t.Errorf("expected ErrInvalidDeck, got %v", err)
+	}
+
+	g3 := NewGame(players)
+	if err := g3.DealCards(nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Dealing again without resetting must fail
+	if err := g3.DealCards(nil); !errors.Is(err, ErrDealAlreadyDealt) {
+		t.Errorf("expected ErrDealAlreadyDealt, got %v", err)
+	}
+}
+
+func TestDetermineFirstAnnouncer(t *testing.T) {
+	d := deck.NewDeck()
+	hands, err := d.Deal()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Find which hand initially holds the King of Hearts in standard deck order
+	kingOfHearts := card.Card{Suit: card.Coeur, Rank: card.Roi}
+	initialHolder := -1
+	for i, h := range hands {
+		if h.Contains(kingOfHearts) {
+			initialHolder = i
+			break
+		}
+	}
+	if initialHolder == -1 {
+		t.Fatal("King of Hearts not found in standard deck deal")
+	}
+
+	firstAnnouncer, err := DetermineFirstAnnouncer(hands)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	expectedAnnouncer := player.NextPosition(allPositions[initialHolder])
+	if firstAnnouncer != expectedAnnouncer {
+		t.Errorf("expected announcer %v, got %v", expectedAnnouncer, firstAnnouncer)
+	}
+
+	// Test all 4 positions systematically
+	for _, pos := range allPositions {
+		var customHands [4]deck.Hand
+		cardCounter := 0
+		for i := 0; i < 4; i++ {
+			customHands[i] = make(deck.Hand, 8)
+			for j := 0; j < 8; j++ {
+				c := d[cardCounter]
+				cardCounter++
+				if c == kingOfHearts {
+					c = d[31]
+				}
+				customHands[i][j] = c
+			}
+		}
+		// Place King of Hearts in the hand corresponding to pos
+		customHands[int(pos)][0] = kingOfHearts
+
+		announcer, err := DetermineFirstAnnouncer(customHands)
+		if err != nil {
+			t.Fatalf("pos %v: unexpected error: %v", pos, err)
+		}
+		expected := player.NextPosition(pos)
+		if announcer != expected {
+			t.Errorf("for King of Hearts at %v: expected announcer %v, got %v", pos, expected, announcer)
+		}
+	}
+
+	// Test error when King of Hearts is missing
+	var noKingHands [4]deck.Hand
+	for i := 0; i < 4; i++ {
+		noKingHands[i] = make(deck.Hand, 8)
+		for j := 0; j < 8; j++ {
+			noKingHands[i][j] = card.Card{Suit: card.Trefle, Rank: card.Sept}
+		}
+	}
+	_, err = DetermineFirstAnnouncer(noKingHands)
+	if err == nil {
+		t.Error("expected error when King of Hearts is missing, got nil")
+	}
+
+	// Test error when duplicate King of Hearts
+	dupKingHands := noKingHands
+	dupKingHands[0][0] = kingOfHearts
+	dupKingHands[1][0] = kingOfHearts
+	_, err = DetermineFirstAnnouncer(dupKingHands)
+	if err == nil {
+		t.Error("expected error when King of Hearts is duplicated, got nil")
+	}
+
+	// Test error when hand size is invalid (!= 8)
+	shortHands := [4]deck.Hand{
+		{kingOfHearts},
+		noKingHands[1],
+		noKingHands[2],
+		noKingHands[3],
+	}
+	_, err = DetermineFirstAnnouncer(shortHands)
+	if err == nil {
+		t.Error("expected error when hands have invalid lengths, got nil")
 	}
 }
