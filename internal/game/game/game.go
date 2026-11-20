@@ -2,11 +2,13 @@ package game
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
 	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/player"
+	"github.com/moncef-an/Tafaron/internal/game/scoring"
 )
 
 var (
@@ -36,6 +38,15 @@ type Game struct {
 	// PlayedContracts tracks, independently for each player position,
 	// which contracts that player has already announced.
 	PlayedContracts map[player.Position]map[contract.Contract]bool
+
+	// CurrentTrick tracks the 4-card sequence in progress.
+	CurrentTrick Trick
+
+	// TricksCompleted tracks the number of tricks completed in the current deal (0..8).
+	TricksCompleted int
+
+	// DealStats accumulates scoring metrics across 8 tricks.
+	DealStats DealStats
 }
 
 // allPositions lists the four seats of the table.
@@ -59,6 +70,7 @@ func NewGame(players [4]player.Player) *Game {
 		Players:         players,
 		Status:          Waiting,
 		PlayedContracts: played,
+		DealStats:       NewDealStats(),
 	}
 }
 
@@ -136,6 +148,9 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.CurrentContract = c
 	g.Status = Playing
 	g.CurrentTurn = g.Announcer
+	g.CurrentTrick = Trick{}
+	g.TricksCompleted = 0
+	g.DealStats = NewDealStats()
 
 	return nil
 }
@@ -176,6 +191,161 @@ func (g *Game) DealCards(d deck.Deck) error {
 
 	if g.Status == Playing {
 		g.CurrentTurn = g.Announcer
+	}
+
+	return nil
+}
+
+// PlayCard executes a card play for player pos in trick-taking contracts.
+func (g *Game) PlayCard(pos player.Position, c card.Card) error {
+	if g == nil {
+		return ErrNilGame
+	}
+	if g.Status != Playing {
+		return ErrInvalidStatus
+	}
+	if g.CurrentContract == contract.Reussite {
+		return ErrInvalidContractForTrick
+	}
+	if !pos.IsValid() {
+		return ErrInvalidAnnouncer
+	}
+	if pos != g.CurrentTurn {
+		return ErrNotPlayerTurn
+	}
+
+	playerIdx := int(pos)
+	hand := g.Players[playerIdx].Hand
+	if !hand.Contains(c) {
+		return ErrCardNotInHand
+	}
+
+	// Lead Card (Trick Card 0)
+	if g.CurrentTrick.CardsCount == 0 {
+		if isHeartLeadRestricted(g.CurrentContract) && c.Suit == card.Coeur {
+			if !hand.HasOnlySuit(card.Coeur) {
+				return ErrHeartLeadForbidden
+			}
+		}
+		g.CurrentTrick.Leader = pos
+		g.CurrentTrick.LeadSuit = c.Suit
+	} else {
+		// Following Cards (Trick Cards 1, 2, 3)
+		if c.Suit != g.CurrentTrick.LeadSuit && hand.HasSuit(g.CurrentTrick.LeadSuit) {
+			return ErrMustFollowSuit
+		}
+	}
+
+	// Remove card from player hand
+	newHand, ok := hand.RemoveCard(c)
+	if !ok {
+		return ErrCardNotInHand
+	}
+	g.Players[playerIdx].Hand = newHand
+
+	// Append to CurrentTrick
+	g.CurrentTrick.Cards[g.CurrentTrick.CardsCount] = PlayedCard{
+		Position: pos,
+		Card:     c,
+	}
+	g.CurrentTrick.CardsCount++
+
+	// Incomplete trick: advance turn counter-clockwise
+	if g.CurrentTrick.CardsCount < 4 {
+		g.CurrentTurn = player.NextPosition(pos)
+		return nil
+	}
+
+	// Trick Resolution (When CardsCount == 4)
+	winner := g.resolveTrickWinner()
+	g.updateDealStatsForTrick(winner)
+
+	g.CurrentTrick = Trick{}
+	g.CurrentTurn = winner
+	g.TricksCompleted++
+
+	// Deal Scoring (When TricksCompleted == 8)
+	if g.TricksCompleted == 8 {
+		if err := g.finalizeTrickDealScore(); err != nil {
+			return err
+		}
+		g.Status = DealFinished
+	}
+
+	return nil
+}
+
+func isHeartLeadRestricted(c contract.Contract) bool {
+	return c == contract.RoiDeCoeur || c == contract.LesCoeurs || c == contract.Salade
+}
+
+func (g *Game) resolveTrickWinner() player.Position {
+	leadSuit := g.CurrentTrick.LeadSuit
+	winner := g.CurrentTrick.Cards[0].Position
+	bestRank := g.CurrentTrick.Cards[0].Card.Rank
+
+	for i := 1; i < 4; i++ {
+		pc := g.CurrentTrick.Cards[i]
+		if pc.Card.Suit == leadSuit && pc.Card.Rank > bestRank {
+			bestRank = pc.Card.Rank
+			winner = pc.Position
+		}
+	}
+
+	return winner
+}
+
+func (g *Game) updateDealStatsForTrick(winner player.Position) {
+	g.DealStats.TricksWon[winner]++
+	for _, pc := range g.CurrentTrick.Cards {
+		if pc.Card.Suit == card.Coeur {
+			g.DealStats.HeartsWon[winner]++
+			if pc.Card.Rank == card.Roi {
+				g.DealStats.KingOfHeartsTaker[winner]++
+			}
+		}
+		if pc.Card.Rank == card.Dame {
+			g.DealStats.QueensWon[winner]++
+		}
+	}
+}
+
+func (g *Game) finalizeTrickDealScore() error {
+	var scoreRes scoring.ScoreRes
+	var err error
+
+	if g.CurrentContract == contract.Salade {
+		saladeStats := scoring.SaladeStats{
+			Tricks:       g.DealStats.TricksWon,
+			KingOfHearts: g.DealStats.KingOfHeartsTaker,
+			Queens:       g.DealStats.QueensWon,
+			Hearts:       g.DealStats.HeartsWon,
+		}
+		scoreRes, err = scoring.CalculateSaladeScore(saladeStats)
+	} else {
+		var stats map[player.Position]int
+		switch g.CurrentContract {
+		case contract.RoiDeCoeur:
+			stats = g.DealStats.KingOfHeartsTaker
+		case contract.LesPlis:
+			stats = g.DealStats.TricksWon
+		case contract.LesDames:
+			stats = g.DealStats.QueensWon
+		case contract.LesCoeurs:
+			stats = g.DealStats.HeartsWon
+		default:
+			return fmt.Errorf("unsupported contract for trick scoring: %v", g.CurrentContract)
+		}
+		scoreRes, err = scoring.CalculateScore(g.CurrentContract, stats)
+	}
+
+	if err != nil {
+		return fmt.Errorf("calculate deal score: %w", err)
+	}
+
+	for i := range g.Players {
+		pos := g.Players[i].Position
+		g.Players[i].Score += scoreRes[pos]
 	}
 
 	return nil
