@@ -660,3 +660,51 @@ func TestDetermineFirstAnnouncer(t *testing.T) {
 		t.Error("expected error when hands have invalid lengths, got nil")
 	}
 }
+
+func TestGame_GetLegalPlays(t *testing.T) {
+	players := [4]player.Player{
+		{Position: player.North, Name: "North"},
+		{Position: player.East, Name: "East"},
+		{Position: player.South, Name: "South"},
+		{Position: player.West, Name: "West"},
+	}
+	g := NewGame(players)
+	g.Announcer = player.North
+	_ = g.SelectContract(contract.RoiDeCoeur)
+
+	// Heart lead restriction: cannot lead heart if hand has non-hearts
+	g.Players[player.North].Hand = []card.Card{
+		{Suit: card.Coeur, Rank: card.Roi},
+		{Suit: card.Pique, Rank: card.As},
+	}
+	plays := g.GetLegalPlays(player.North)
+	if len(plays) != 1 || plays[0].Suit != card.Pique {
+		t.Fatalf("expected only non-hearts playable on lead, got %v", plays)
+	}
+
+	// Must follow suit when following
+	g.CurrentTrick = Trick{
+		Leader:     player.North,
+		LeadSuit:   card.Carreau,
+		CardsCount: 1,
+	}
+	g.CurrentTurn = player.East
+	g.Players[player.East].Hand = []card.Card{
+		{Suit: card.Carreau, Rank: card.Sept},
+		{Suit: card.Pique, Rank: card.As},
+	}
+	plays = g.GetLegalPlays(player.East)
+	if len(plays) != 1 || plays[0].Suit != card.Carreau {
+		t.Fatalf("expected only Carreau playable when following Carreau, got %v", plays)
+	}
+
+	// Void in lead suit: can play any card
+	g.Players[player.East].Hand = []card.Card{
+		{Suit: card.Coeur, Rank: card.Roi},
+		{Suit: card.Pique, Rank: card.As},
+	}
+	plays = g.GetLegalPlays(player.East)
+	if len(plays) != 2 {
+		t.Fatalf("expected all cards playable when void, got %v", plays)
+	}
+}

@@ -47,6 +47,9 @@ type Game struct {
 
 	// DealStats accumulates scoring metrics across 8 tricks.
 	DealStats DealStats
+
+	// ReussiteBoard tracks the domino layout and finishers for Réussite.
+	ReussiteBoard ReussiteBoard
 }
 
 // allPositions lists the four seats of the table.
@@ -71,6 +74,7 @@ func NewGame(players [4]player.Player) *Game {
 		Status:          Waiting,
 		PlayedContracts: played,
 		DealStats:       NewDealStats(),
+		ReussiteBoard:   NewReussiteBoard(),
 	}
 }
 
@@ -151,6 +155,7 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.CurrentTrick = Trick{}
 	g.TricksCompleted = 0
 	g.DealStats = NewDealStats()
+	g.ReussiteBoard = NewReussiteBoard()
 
 	return nil
 }
@@ -194,6 +199,64 @@ func (g *Game) DealCards(d deck.Deck) error {
 	}
 
 	return nil
+}
+
+// GetLegalPlays returns all cards from the hand of the player at pos that can legally be played.
+func (g *Game) GetLegalPlays(pos player.Position) []card.Card {
+	if g == nil || g.Status != Playing || !pos.IsValid() || pos != g.CurrentTurn {
+		return nil
+	}
+	hand := g.Players[pos].Hand
+	if len(hand) == 0 {
+		return nil
+	}
+
+	if g.CurrentContract == contract.Reussite {
+		var legal []card.Card
+		if !g.ReussiteBoard.IsOpened {
+			if pos == g.Announcer {
+				for _, c := range hand {
+					if c.Rank != card.As && c.Rank != card.Sept {
+						legal = append(legal, c)
+					}
+				}
+			}
+			return legal
+		}
+		for _, c := range hand {
+			if g.ReussiteBoard.IsLegalPlay(c) {
+				legal = append(legal, c)
+			}
+		}
+		return legal
+	}
+
+	// Trick-taking contracts
+	var legal []card.Card
+	if g.CurrentTrick.CardsCount == 0 {
+		heartRestricted := isHeartLeadRestricted(g.CurrentContract) && !hand.HasOnlySuit(card.Coeur)
+		for _, c := range hand {
+			if heartRestricted && c.Suit == card.Coeur {
+				continue
+			}
+			legal = append(legal, c)
+		}
+		return legal
+	}
+
+	// Following card in trick
+	leadSuit := g.CurrentTrick.LeadSuit
+	if hand.HasSuit(leadSuit) {
+		for _, c := range hand {
+			if c.Suit == leadSuit {
+				legal = append(legal, c)
+			}
+		}
+	} else {
+		legal = append(legal, hand...)
+	}
+
+	return legal
 }
 
 // PlayCard executes a card play for player pos in trick-taking contracts.
