@@ -14,6 +14,16 @@ type Player struct {
 	Score    int
 }
 
+func NewPlayer(pos Position, id, name string) Player {
+	return Player{
+		ID:       id,
+		Name:     name,
+		Position: pos,
+		Hand:     make(deck.Hand, 0, 8),
+		Score:    0,
+	}
+}
+
 type Position int
 
 const (
@@ -41,7 +51,6 @@ func (p Position) String() string {
 	default:
 		return fmt.Sprintf("Unknown (%d)", p)
 	}
-
 }
 
 func (p Position) IsValid() bool {

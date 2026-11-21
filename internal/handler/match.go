@@ -1,0 +1,122 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/moncef-an/Tafaron/internal/dto"
+	"github.com/moncef-an/Tafaron/internal/service"
+)
+
+// MatchHandler handles HTTP requests for starting and interacting with matches.
+type MatchHandler struct {
+	service *service.MatchService
+}
+
+// NewMatchHandler constructs a MatchHandler.
+func NewMatchHandler(svc *service.MatchService) *MatchHandler {
+	return &MatchHandler{service: svc}
+}
+
+// CreateMatch initializes a new match.
+func (h *MatchHandler) CreateMatch(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreateMatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return
+	}
+
+	state, err := h.service.CreateMatch(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, state)
+}
+
+// GetMatchState returns the visible state of the match.
+func (h *MatchHandler) GetMatchState(w http.ResponseWriter, r *http.Request) {
+	matchID := chi.URLParam(r, "match_id")
+	if matchID == "" {
+		writeError(w, http.StatusBadRequest, "match_id is required")
+		return
+	}
+
+	state, err := h.service.GetMatchState(r.Context(), matchID)
+	if err != nil {
+		if errors.Is(err, service.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, state)
+}
+
+// SelectContract selects a contract when it is the human announcer's turn.
+func (h *MatchHandler) SelectContract(w http.ResponseWriter, r *http.Request) {
+	matchID := chi.URLParam(r, "match_id")
+	if matchID == "" {
+		writeError(w, http.StatusBadRequest, "match_id is required")
+		return
+	}
+
+	var req dto.SelectContractRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return
+	}
+
+	resp, err := h.service.SelectContract(r.Context(), matchID, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// PlayAction plays a card or passes in Réussite.
+func (h *MatchHandler) PlayAction(w http.ResponseWriter, r *http.Request) {
+	matchID := chi.URLParam(r, "match_id")
+	if matchID == "" {
+		writeError(w, http.StatusBadRequest, "match_id is required")
+		return
+	}
+
+	var req dto.PlayActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request payload")
+		return
+	}
+
+	resp, err := h.service.PlayAction(r.Context(), matchID, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// NextDeal advances to the next deal of the match.
+func (h *MatchHandler) NextDeal(w http.ResponseWriter, r *http.Request) {
+	matchID := chi.URLParam(r, "match_id")
+	if matchID == "" {
+		writeError(w, http.StatusBadRequest, "match_id is required")
+		return
+	}
+
+	state, err := h.service.NextDeal(r.Context(), matchID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, state)
+}
