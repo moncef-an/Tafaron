@@ -5,15 +5,18 @@ import (
 	"fmt"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
+	"github.com/moncef-an/Tafaron/internal/game/contract"
+	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
 var (
-	ErrNilGame       = errors.New("game cannot be nil")
-	ErrNoLegalPlays  = errors.New("no legal plays available")
-	ErrInvalidPlayer = errors.New("invalid player position")
-	ErrNotPlayerTurn = errors.New("not player's turn to act")
+	ErrNilGame              = errors.New("game cannot be nil")
+	ErrNoLegalPlays         = errors.New("no legal plays available")
+	ErrInvalidPlayer        = errors.New("invalid player position")
+	ErrNotPlayerTurn        = errors.New("not player's turn to act")
+	ErrNoRemainingContracts = errors.New("no remaining contracts to select")
 )
 
 // Difficulty defines the AI tier of a bot.
@@ -74,6 +77,7 @@ type Bot interface {
 	Difficulty() Difficulty
 	SelectCard(g *game.Game, pos player.Position) (card.Card, error)
 	SelectAction(g *game.Game, pos player.Position) (BotAction, error)
+	SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error)
 	Reset()
 }
 

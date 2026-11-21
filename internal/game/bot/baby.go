@@ -6,6 +6,7 @@ import (
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
+	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
@@ -31,6 +32,14 @@ func (b *BabyBot) Difficulty() Difficulty {
 }
 
 func (b *BabyBot) Reset() {}
+
+// SelectContract selects randomly among remaining unplayed contracts.
+func (b *BabyBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
+	if len(remaining) == 0 {
+		return 0, ErrNoRemainingContracts
+	}
+	return remaining[b.rng.Intn(len(remaining))], nil
+}
 
 func (b *BabyBot) SelectCard(g *game.Game, pos player.Position) (card.Card, error) {
 	return defaultSelectCard(b, g, pos)

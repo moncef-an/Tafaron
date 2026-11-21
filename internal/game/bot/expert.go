@@ -57,6 +57,127 @@ func (e *ExpertBot) Tracker() *Tracker {
 	return e.tracker
 }
 
+// SelectContract strategically evaluates hand composition, vulnerability, and expected scores.
+func (e *ExpertBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
+	if len(remaining) == 0 {
+		return 0, ErrNoRemainingContracts
+	}
+	if len(remaining) == 1 {
+		return remaining[0], nil
+	}
+
+	bestContract := remaining[0]
+	bestUtility := -100000.0
+
+	// Hand profile metrics
+	suitLengths := make(map[card.Suit]int, 4)
+	longestSuit := 0
+	heartsCount := 0
+	highHeartsCount := 0
+	hasKingOfHearts := false
+	queensCount := 0
+	lowCardCount := 0  // Rank <= Neuf
+	highCardCount := 0 // Rank >= Roi
+	acesCount := 0
+	connectedPairs := 0
+
+	for _, c := range hand {
+		suitLengths[c.Suit]++
+		if suitLengths[c.Suit] > longestSuit {
+			longestSuit = suitLengths[c.Suit]
+		}
+		if c.Suit == card.Coeur {
+			heartsCount++
+			if c.Rank == card.Roi {
+				hasKingOfHearts = true
+			}
+			if c.Rank >= card.Valet {
+				highHeartsCount++
+			}
+		}
+		if c.Rank == card.Dame {
+			queensCount++
+		}
+		if c.Rank <= card.Neuf {
+			lowCardCount++
+		}
+		if c.Rank >= card.Roi {
+			highCardCount++
+		}
+		if c.Rank == card.As {
+			acesCount++
+		}
+	}
+
+	for i := 0; i < len(hand); i++ {
+		for j := i + 1; j < len(hand); j++ {
+			if hand[i].Suit == hand[j].Suit && abs(int(hand[i].Rank)-int(hand[j].Rank)) == 1 {
+				connectedPairs++
+			}
+		}
+	}
+
+	for _, c := range remaining {
+		utility := 0.0
+
+		switch c {
+		case contract.Reussite:
+			// Base utility reflects positive reward pool (+200 / +120)
+			utility = 120.0
+			utility += float64(longestSuit * 20)
+			utility += float64(connectedPairs * 18)
+			utility += float64(acesCount * 30) // Extra turns via Ace replay chaining
+			if lowCardCount >= 4 {
+				utility += 20.0
+			}
+
+		case contract.RoiDeCoeur:
+			// High penalty avoidance (-40 pts for 1 card)
+			if hasKingOfHearts {
+				utility = -300.0 // Near-certain penalty
+			} else if heartsCount == 0 {
+				utility = 80.0 // Completely immune to leading/following hearts
+			} else if heartsCount >= 3 && highHeartsCount == 0 {
+				utility = 65.0 // Heavily protected with low hearts
+			} else {
+				utility = 20.0 - float64(highHeartsCount*25)
+			}
+
+		case contract.LesDames:
+			utility = 70.0 - float64(queensCount*50)
+			if queensCount == 0 && lowCardCount >= 3 {
+				utility += 30.0
+			}
+
+		case contract.LesCoeurs:
+			utility = 65.0 - float64(heartsCount*15) - float64(highHeartsCount*20)
+			if heartsCount == 0 {
+				utility += 50.0
+			}
+
+		case contract.LesPlis:
+			utility = 50.0 + float64(lowCardCount*18) - float64(highCardCount*20)
+
+		case contract.Salade:
+			// Maximum penalty exposure (-160 pts)
+			utility = 20.0 + float64(lowCardCount*15) - float64(highCardCount*25) - float64(queensCount*40)
+			if hasKingOfHearts {
+				utility -= 250.0
+			}
+			if heartsCount >= 4 {
+				utility -= 40.0
+			}
+		}
+
+		if utility > bestUtility {
+			bestUtility = utility
+			bestContract = c
+		}
+	}
+
+	return bestContract, nil
+}
+
 func (e *ExpertBot) SelectCard(g *game.Game, pos player.Position) (card.Card, error) {
 	return defaultSelectCard(e, g, pos)
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
+	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
@@ -31,6 +32,113 @@ func (p *PlayerBot) Difficulty() Difficulty {
 }
 
 func (p *PlayerBot) Reset() {}
+
+// SelectContract selects a contract based on greedy heuristic hand evaluation.
+func (p *PlayerBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
+	if len(remaining) == 0 {
+		return 0, ErrNoRemainingContracts
+	}
+	if len(remaining) == 1 {
+		return remaining[0], nil
+	}
+
+	bestContract := remaining[0]
+	bestScore := -10000
+
+	suitLengths := make(map[card.Suit]int, 4)
+	longestSuitLen := 0
+	sequencePairs := 0
+	hasKingOfHearts := false
+	heartCount := 0
+	highHeartCount := 0
+	queenCount := 0
+	lowCardCount := 0
+	highCardCount := 0
+
+	for _, c := range hand {
+		suitLengths[c.Suit]++
+		if suitLengths[c.Suit] > longestSuitLen {
+			longestSuitLen = suitLengths[c.Suit]
+		}
+		if c.Suit == card.Coeur {
+			heartCount++
+			if c.Rank == card.Roi {
+				hasKingOfHearts = true
+			}
+			if c.Rank >= card.Valet {
+				highHeartCount++
+			}
+		}
+		if c.Rank == card.Dame {
+			queenCount++
+		}
+		if c.Rank <= card.Neuf {
+			lowCardCount++
+		}
+		if c.Rank >= card.Roi {
+			highCardCount++
+		}
+	}
+
+	// Count adjacent sequence pairs in hand
+	for i := 0; i < len(hand); i++ {
+		for j := i + 1; j < len(hand); j++ {
+			if hand[i].Suit == hand[j].Suit && abs(int(hand[i].Rank)-int(hand[j].Rank)) == 1 {
+				sequencePairs++
+			}
+		}
+	}
+
+	for _, c := range remaining {
+		score := 0
+		switch c {
+		case contract.Reussite:
+			// Favors Réussite if holding cards in sequence or long suits
+			score = 60 + (longestSuitLen * 15) + (sequencePairs * 12)
+			if lowCardCount >= 3 && highCardCount <= 2 {
+				score += 15
+			}
+		case contract.RoiDeCoeur:
+			// Strictly avoid if holding King of Hearts
+			score = 50
+			if hasKingOfHearts {
+				score -= 200
+			} else if heartCount <= 1 {
+				score -= 30 // Vulnerable if forced to slough
+			} else if heartCount >= 3 {
+				score += 35 // Well protected
+			}
+		case contract.LesCoeurs:
+			// Avoid if holding dangerous/high Hearts
+			score = 50 - (heartCount * 12) - (highHeartCount * 18)
+			if heartCount == 0 {
+				score += 50
+			}
+		case contract.LesDames:
+			// Avoid if holding Queens
+			score = 50 - (queenCount * 40)
+			if queenCount == 0 {
+				score += 35
+			}
+		case contract.LesPlis:
+			// Favors Les Plis if holding very low cards, avoids if high cards
+			score = 40 + (lowCardCount * 14) - (highCardCount * 15)
+		case contract.Salade:
+			// Highly dangerous (-160 pts). Favor only if hand has overwhelmingly low cards and no Queens/R♥
+			score = 20 + (lowCardCount * 12) - (highCardCount * 16) - (queenCount * 35)
+			if hasKingOfHearts {
+				score -= 150
+			}
+		}
+
+		if score > bestScore {
+			bestScore = score
+			bestContract = c
+		}
+	}
+
+	return bestContract, nil
+}
 
 func (p *PlayerBot) SelectCard(g *game.Game, pos player.Position) (card.Card, error) {
 	return defaultSelectCard(p, g, pos)

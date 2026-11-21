@@ -46,6 +46,85 @@ func TestNewBot_Tiers(t *testing.T) {
 	}
 }
 
+func TestBot_SelectContract(t *testing.T) {
+	baby, _ := NewBot(DifficultyBaby, WithSeed(1))
+	playerBot, _ := NewBot(DifficultyPlayer, WithSeed(2))
+	expert, _ := NewBot(DifficultyExpert, WithSeed(3))
+
+	all := []contract.Contract{
+		contract.RoiDeCoeur,
+		contract.LesPlis,
+		contract.LesDames,
+		contract.LesCoeurs,
+		contract.Reussite,
+		contract.Salade,
+	}
+
+	// 1. Error on empty remaining
+	if _, err := baby.SelectContract(nil, nil); err != ErrNoRemainingContracts {
+		t.Errorf("expected ErrNoRemainingContracts on baby, got %v", err)
+	}
+	if _, err := playerBot.SelectContract(nil, nil); err != ErrNoRemainingContracts {
+		t.Errorf("expected ErrNoRemainingContracts on playerBot, got %v", err)
+	}
+	if _, err := expert.SelectContract(nil, nil); err != ErrNoRemainingContracts {
+		t.Errorf("expected ErrNoRemainingContracts on expert, got %v", err)
+	}
+
+	// 2. BabyBot chooses a valid remaining contract
+	c, err := baby.SelectContract(all, nil)
+	if err != nil || !c.IsValid() {
+		t.Fatalf("expected valid contract from baby bot, got %v, err %v", c, err)
+	}
+
+	// 3. PlayerBot avoids Roi de Coeur when holding R♥
+	handWithKing := deck.Hand{
+		{Suit: card.Coeur, Rank: card.Roi}, // Dangerous R♥
+		{Suit: card.Coeur, Rank: card.Dame},
+		{Suit: card.Pique, Rank: card.As},
+		{Suit: card.Trefle, Rank: card.Roi},
+	}
+	c, err = playerBot.SelectContract([]contract.Contract{contract.RoiDeCoeur, contract.LesPlis}, handWithKing)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if c == contract.RoiDeCoeur {
+		t.Fatalf("PlayerBot must NOT select RoiDeCoeur when holding R♥!")
+	}
+
+	// 4. PlayerBot favors Reussite when holding long connected suit
+	handGoodReussite := deck.Hand{
+		{Suit: card.Pique, Rank: card.Huit},
+		{Suit: card.Pique, Rank: card.Neuf},
+		{Suit: card.Pique, Rank: card.Dix},
+		{Suit: card.Pique, Rank: card.Valet},
+		{Suit: card.Carreau, Rank: card.Neuf},
+		{Suit: card.Carreau, Rank: card.Dix},
+	}
+	c, err = playerBot.SelectContract([]contract.Contract{contract.RoiDeCoeur, contract.Reussite}, handGoodReussite)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if c != contract.Reussite {
+		t.Fatalf("PlayerBot should favor Reussite for connected suit hand, got %v", c)
+	}
+
+	// 5. ExpertBot avoids RoiDeCoeur and Salade when holding R♥
+	c, err = expert.SelectContract([]contract.Contract{contract.RoiDeCoeur, contract.Salade, contract.LesPlis}, handWithKing)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if c == contract.RoiDeCoeur || c == contract.Salade {
+		t.Fatalf("ExpertBot must avoid RoiDeCoeur/Salade when holding R♥, got %v", c)
+	}
+
+	// 6. ExpertBot single remaining contract returns immediately
+	c, err = expert.SelectContract([]contract.Contract{contract.LesPlis}, handWithKing)
+	if err != nil || c != contract.LesPlis {
+		t.Fatalf("expected LesPlis, got %v, err %v", c, err)
+	}
+}
+
 func TestBabyBot_TrickSelection(t *testing.T) {
 	g := setupTestGame(contract.LesPlis)
 	b, _ := NewBot(DifficultyBaby, WithSeed(12345))
