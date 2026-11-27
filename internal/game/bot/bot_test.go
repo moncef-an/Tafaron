@@ -501,3 +501,45 @@ func TestFullDeal_AllBotsAutonomousSimulation(t *testing.T) {
 		})
 	}
 }
+
+func TestBots_RespectHeartsBrokenLeadRule(t *testing.T) {
+	for _, diff := range []Difficulty{DifficultyBaby, DifficultyPlayer, DifficultyExpert} {
+		for _, c := range []contract.Contract{contract.LesCoeurs, contract.RoiDeCoeur} {
+			t.Run(diff.String()+"_"+c.String(), func(t *testing.T) {
+				g := setupTestGame(c)
+				g.CurrentTurn = player.North
+				g.HeartsBroken = false
+				g.Players[player.North].Hand = deck.Hand{
+					{Suit: card.Coeur, Rank: card.Sept},
+					{Suit: card.Pique, Rank: card.As},
+				}
+				g.Players[player.East].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Sept}}
+				g.Players[player.South].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Huit}}
+				g.Players[player.West].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Neuf}}
+
+				b, err := NewBot(diff, WithSeed(7), WithSimulations(3), WithMaxDepth(1))
+				if err != nil {
+					t.Fatal(err)
+				}
+				act, err := b.SelectAction(g, player.North)
+				if err != nil {
+					t.Fatalf("SelectAction failed: %v", err)
+				}
+				if act.Card.Suit == card.Coeur {
+					t.Fatalf("%s led Heart %v before Hearts were broken in %v", diff, act.Card, c)
+				}
+
+				// Once Hearts are broken, leading a Heart is legal.
+				g.HeartsBroken = true
+				g.Players[player.North].Hand = deck.Hand{
+					{Suit: card.Coeur, Rank: card.Sept},
+					{Suit: card.Pique, Rank: card.As},
+				}
+				legal := g.GetLegalPlays(player.North)
+				if len(legal) != 2 {
+					t.Fatalf("expected 2 legal plays after Hearts broken, got %d", len(legal))
+				}
+			})
+		}
+	}
+}

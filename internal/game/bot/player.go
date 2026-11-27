@@ -191,7 +191,12 @@ func (p *PlayerBot) evaluateTrickPlay(g *game.Game, pos player.Position, legalPl
 func (p *PlayerBot) evaluateLeadPlay(g *game.Game, pos player.Position, legalPlays []card.Card) card.Card {
 	switch g.CurrentContract {
 	case contract.RoiDeCoeur:
-		// Lead lowest safe rank in non-Heart suit
+		// Lead lowest safe non-R♥ card
+		kingOfHearts := card.Card{Suit: card.Coeur, Rank: card.Roi}
+		safe := filterCards(legalPlays, func(c card.Card) bool { return c != kingOfHearts })
+		if len(safe) > 0 {
+			return minRankCard(safe)
+		}
 		return minRankCard(legalPlays)
 	case contract.LesPlis:
 		// Lead lowest card to avoid winning trick

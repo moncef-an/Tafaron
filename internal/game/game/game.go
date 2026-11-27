@@ -45,7 +45,10 @@ type Game struct {
 	// TricksCompleted tracks the number of tricks completed in the current deal (0..8).
 	TricksCompleted int
 
-	// DealStats accumulates scoring metrics across 8 tricks.
+	// HeartsBroken tracks whether a Heart has already been played in the current deal.
+	HeartsBroken bool
+
+	// DealStats accumulates scoring metrics across tricks.
 	DealStats DealStats
 
 	// ReussiteBoard tracks the domino layout and finishers for Réussite.
@@ -154,6 +157,7 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.CurrentTurn = g.Announcer
 	g.CurrentTrick = Trick{}
 	g.TricksCompleted = 0
+	g.HeartsBroken = false
 	g.DealStats = NewDealStats()
 	g.ReussiteBoard = NewReussiteBoard()
 
@@ -234,7 +238,7 @@ func (g *Game) GetLegalPlays(pos player.Position) []card.Card {
 	// Trick-taking contracts
 	var legal []card.Card
 	if g.CurrentTrick.CardsCount == 0 {
-		heartRestricted := isHeartLeadRestricted(g.CurrentContract) && !hand.HasOnlySuit(card.Coeur)
+		heartRestricted := !g.canLeadHeart(hand)
 		for _, c := range hand {
 			if heartRestricted && c.Suit == card.Coeur {
 				continue
@@ -285,10 +289,8 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 
 	// Lead Card (Trick Card 0)
 	if g.CurrentTrick.CardsCount == 0 {
-		if isHeartLeadRestricted(g.CurrentContract) && c.Suit == card.Coeur {
-			if !hand.HasOnlySuit(card.Coeur) {
-				return ErrHeartLeadForbidden
-			}
+		if c.Suit == card.Coeur && !g.canLeadHeart(hand) {
+			return ErrHeartLeadForbidden
 		}
 		g.CurrentTrick.Leader = pos
 		g.CurrentTrick.LeadSuit = c.Suit
@@ -307,6 +309,9 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	g.Players[playerIdx].Hand = newHand
 
 	// Append to CurrentTrick
+	if c.Suit == card.Coeur {
+		g.HeartsBroken = true
+	}
 	g.CurrentTrick.Cards[g.CurrentTrick.CardsCount] = PlayedCard{
 		Position: pos,
 		Card:     c,
@@ -327,8 +332,11 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	g.CurrentTurn = winner
 	g.TricksCompleted++
 
-	// Deal Scoring (When TricksCompleted == 8)
-	if g.TricksCompleted == 8 {
+	// Deal Scoring: end immediately in RoiDeCoeur once R♥ is taken,
+	// or after all 8 tricks in other trick-taking contracts.
+	kingTakenInRoiDeCoeur := g.CurrentContract == contract.RoiDeCoeur &&
+		g.DealStats.KingOfHeartsTaker[winner] > 0
+	if g.TricksCompleted == 8 || kingTakenInRoiDeCoeur {
 		if err := g.finalizeTrickDealScore(); err != nil {
 			return err
 		}
@@ -336,6 +344,13 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	}
 
 	return nil
+}
+
+func (g *Game) canLeadHeart(hand deck.Hand) bool {
+	if !isHeartLeadRestricted(g.CurrentContract) {
+		return true
+	}
+	return g.HeartsBroken || hand.HasOnlySuit(card.Coeur)
 }
 
 func isHeartLeadRestricted(c contract.Contract) bool {

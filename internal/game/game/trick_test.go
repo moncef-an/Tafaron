@@ -224,22 +224,19 @@ func TestPlayCard_Full8TrickDeal_RoiDeCoeur(t *testing.T) {
 		t.Fatalf("deal cards failed: %v", err)
 	}
 
-	// Play all 8 tricks
+	// Play tricks until deal completes (ends as soon as R♥ is taken)
 	playAllTricksDeterministically(t, g)
 
 	if g.Status != game.DealFinished {
 		t.Fatalf("expected status DealFinished, got %v", g.Status)
 	}
-	if g.TricksCompleted != 8 {
-		t.Fatalf("expected 8 tricks completed, got %d", g.TricksCompleted)
+	if g.TricksCompleted < 1 || g.TricksCompleted > 8 {
+		t.Fatalf("expected 1..8 tricks completed, got %d", g.TricksCompleted)
 	}
 
 	// Score invariant: Total sum of player scores must equal -40
 	totalScore := 0
 	for _, p := range g.Players {
-		if len(p.Hand) != 0 {
-			t.Fatalf("player %v still has %d cards in hand", p.Position, len(p.Hand))
-		}
 		totalScore += p.Score
 	}
 
@@ -349,10 +346,10 @@ func TestPlayCard_Full8TrickDeal_Salade(t *testing.T) {
 	}
 }
 
-// playAllTricksDeterministically plays valid legal cards until 8 tricks complete.
+// playAllTricksDeterministically plays valid legal cards until the deal finishes.
 func playAllTricksDeterministically(t *testing.T, g *game.Game) {
 	t.Helper()
-	for trick := 0; trick < 8; trick++ {
+	for trick := 0; trick < 8 && g.Status == game.Playing; trick++ {
 		for cIdx := 0; cIdx < 4; cIdx++ {
 			currPos := g.CurrentTurn
 			hand := g.Players[currPos].Hand
@@ -366,9 +363,9 @@ func playAllTricksDeterministically(t *testing.T, g *game.Game) {
 
 			if g.CurrentTrick.CardsCount == 0 {
 				// Lead card
-				isRestricted := g.CurrentContract == contract.RoiDeCoeur ||
+				isRestricted := (g.CurrentContract == contract.RoiDeCoeur ||
 					g.CurrentContract == contract.LesCoeurs ||
-					g.CurrentContract == contract.Salade
+					g.CurrentContract == contract.Salade) && !g.HeartsBroken
 
 				for _, c := range hand {
 					if isRestricted && c.Suit == card.Coeur && !hand.HasOnlySuit(card.Coeur) {
@@ -409,4 +406,137 @@ func playAllTricksDeterministically(t *testing.T, g *game.Game) {
 
 func tContract(c contract.Contract) contract.Contract {
 	return c
+}
+
+func TestPlayCard_HeartsBroken_AllowsSubsequentHeartLead(t *testing.T) {
+	for _, c := range []contract.Contract{contract.LesCoeurs, contract.RoiDeCoeur} {
+		t.Run(c.String(), func(t *testing.T) {
+			g := setupTestGame(c, player.North)
+
+			trefle7 := card.Card{Suit: card.Trefle, Rank: card.Sept}
+			trefle8 := card.Card{Suit: card.Trefle, Rank: card.Huit}
+			trefle9 := card.Card{Suit: card.Trefle, Rank: card.Neuf}
+			trefle10 := card.Card{Suit: card.Trefle, Rank: card.Dix}
+
+			pique7 := card.Card{Suit: card.Pique, Rank: card.Sept}
+			pique8 := card.Card{Suit: card.Pique, Rank: card.Huit}
+			piqueAs := card.Card{Suit: card.Pique, Rank: card.As}
+
+			coeur7 := card.Card{Suit: card.Coeur, Rank: card.Sept}
+			coeur8 := card.Card{Suit: card.Coeur, Rank: card.Huit}
+			coeur9 := card.Card{Suit: card.Coeur, Rank: card.Neuf}
+			carreau7 := card.Card{Suit: card.Carreau, Rank: card.Sept}
+			carreau8 := card.Card{Suit: card.Carreau, Rank: card.Huit}
+
+			g.Players[player.North].Hand = deck.Hand{trefle7, pique7, coeur8}
+			g.Players[player.East].Hand = deck.Hand{trefle8, pique8, carreau7}
+			g.Players[player.South].Hand = deck.Hand{trefle9, coeur7, coeur9} // Void in Pique
+			g.Players[player.West].Hand = deck.Hand{trefle10, piqueAs, carreau8}
+
+			// Trick 1: North leads Trefle (cannot lead Heart yet)
+			if err := g.PlayCard(player.North, coeur8); !errors.Is(err, game.ErrHeartLeadForbidden) {
+				t.Fatalf("expected ErrHeartLeadForbidden before Hearts broken, got %v", err)
+			}
+			for _, play := range []struct {
+				pos player.Position
+				c   card.Card
+			}{
+				{player.North, trefle7},
+				{player.East, trefle8},
+				{player.South, trefle9},
+				{player.West, trefle10},
+			} {
+				if err := g.PlayCard(play.pos, play.c); err != nil {
+					t.Fatalf("trick 1 play %v failed: %v", play.pos, err)
+				}
+			}
+
+			// West won Trick 1. Hearts still not broken -> West cannot lead Coeur if any exists,
+			// South is void in Pique so South discards Coeur7 in Trick 2.
+			for _, play := range []struct {
+				pos player.Position
+				c   card.Card
+			}{
+				{player.West, piqueAs},
+				{player.North, pique7},
+				{player.East, pique8},
+				{player.South, coeur7}, // Breaks Hearts!
+			} {
+				if err := g.PlayCard(play.pos, play.c); err != nil {
+					t.Fatalf("trick 2 play %v failed: %v", play.pos, err)
+				}
+			}
+
+			if !g.HeartsBroken {
+				t.Fatalf("expected HeartsBroken to be true after South discarded Heart")
+			}
+
+			// West won Trick 2 (Pique As) — actually let's verify North/West can lead Heart in Trick 3.
+			// Give West a Heart alongside Carreau8 to verify mixed-hand Heart lead is now allowed.
+			g.Players[player.West].Hand = append(g.Players[player.West].Hand, card.Card{Suit: card.Coeur, Rank: card.Valet})
+			legal := g.GetLegalPlays(player.West)
+			heartAllowed := false
+			for _, lc := range legal {
+				if lc.Suit == card.Coeur {
+					heartAllowed = true
+					break
+				}
+			}
+			if !heartAllowed {
+				t.Fatalf("expected Heart lead to be in GetLegalPlays after Hearts broken")
+			}
+			if err := g.PlayCard(player.West, card.Card{Suit: card.Coeur, Rank: card.Valet}); err != nil {
+				t.Fatalf("expected Heart lead to succeed after Hearts broken, got %v", err)
+			}
+		})
+	}
+}
+
+func TestPlayCard_RoiDeCoeur_EndsImmediatelyWhenKingTaken(t *testing.T) {
+	g := setupTestGame(contract.RoiDeCoeur, player.North)
+
+	g.Players[player.North].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.Sept},
+		{Suit: card.Pique, Rank: card.Sept},
+	}
+	g.Players[player.East].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.As},
+		{Suit: card.Pique, Rank: card.Huit},
+	}
+	g.Players[player.South].Hand = deck.Hand{
+		{Suit: card.Coeur, Rank: card.Roi}, // Void in Trefle -> discards R♥
+		{Suit: card.Pique, Rank: card.Neuf},
+	}
+	g.Players[player.West].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.Huit},
+		{Suit: card.Pique, Rank: card.Dix},
+	}
+
+	plays := []struct {
+		pos player.Position
+		c   card.Card
+	}{
+		{player.North, card.Card{Suit: card.Trefle, Rank: card.Sept}},
+		{player.East, card.Card{Suit: card.Trefle, Rank: card.As}},
+		{player.South, card.Card{Suit: card.Coeur, Rank: card.Roi}},
+		{player.West, card.Card{Suit: card.Trefle, Rank: card.Huit}},
+	}
+	for _, p := range plays {
+		if err := g.PlayCard(p.pos, p.c); err != nil {
+			t.Fatalf("play %v failed: %v", p.pos, err)
+		}
+	}
+
+	if g.Status != game.DealFinished {
+		t.Fatalf("expected DealFinished immediately after R♥ taken, got %v", g.Status)
+	}
+	if g.TricksCompleted != 1 {
+		t.Fatalf("expected TricksCompleted == 1, got %d", g.TricksCompleted)
+	}
+	if g.Players[player.East].Score != -40 {
+		t.Fatalf("expected East score -40, got %d", g.Players[player.East].Score)
+	}
+	if err := g.PlayCard(player.East, card.Card{Suit: card.Pique, Rank: card.Huit}); !errors.Is(err, game.ErrInvalidStatus) {
+		t.Fatalf("expected ErrInvalidStatus after deal ended, got %v", err)
+	}
 }

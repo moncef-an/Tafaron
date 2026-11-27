@@ -434,7 +434,7 @@ class _SuitLadderRow extends StatelessWidget {
     if (isPlaced) {
       slotChild = AnimatedContainer(
         key: ValueKey<String>('placed_${canonicalSuit}_$rank'),
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         height: slotHeight,
         decoration: BoxDecoration(
@@ -595,8 +595,8 @@ class _SuitLadderRow extends StatelessWidget {
     }
 
     final switcher = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 240),
-      reverseDuration: const Duration(milliseconds: 160),
+      duration: const Duration(milliseconds: 320),
+      reverseDuration: const Duration(milliseconds: 200),
       switchInCurve: Curves.easeOutBack,
       switchOutCurve: Curves.easeIn,
       transitionBuilder: (child, animation) {
