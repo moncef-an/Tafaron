@@ -27,6 +27,8 @@ class ReussiteBoardView extends StatelessWidget {
     required this.suits,
     this.finisherLabels = const [],
     this.playableShortCards = const {},
+    this.highlightedShortCard,
+    this.slotKeys,
     this.isCompact = false,
     this.onSlotTap,
   });
@@ -36,6 +38,8 @@ class ReussiteBoardView extends StatelessWidget {
   final List<ReussiteSuitLaneData> suits;
   final List<String> finisherLabels;
   final Set<String> playableShortCards;
+  final String? highlightedShortCard;
+  final Map<String, GlobalKey>? slotKeys;
   final bool isCompact;
   final void Function(String suit, int rank)? onSlotTap;
 
@@ -182,6 +186,8 @@ class ReussiteBoardView extends StatelessWidget {
               boardOpened: isOpened,
               baseRank: baseRank,
               playableShortCards: playableShortCards,
+              highlightedShortCard: highlightedShortCard,
+              slotKeys: slotKeys,
               isCompact: isCompact,
               onSlotTap: onSlotTap,
             ),
@@ -200,14 +206,16 @@ class ReussiteBoardView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Highlighted slots match playable cards in your hand',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: isCompact ? 10.5 : 11.5,
-                    color: isDark
-                        ? palette.brassBright.withValues(alpha: 0.9)
-                        : theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    'Highlighted slots match playable cards in your hand',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: isCompact ? 10.5 : 11.5,
+                      color: isDark
+                          ? palette.brassBright.withValues(alpha: 0.9)
+                          : theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -316,6 +324,8 @@ class _SuitLadderRow extends StatelessWidget {
     required this.baseRank,
     required this.playableShortCards,
     required this.isCompact,
+    this.highlightedShortCard,
+    this.slotKeys,
     this.onSlotTap,
   });
 
@@ -323,6 +333,8 @@ class _SuitLadderRow extends StatelessWidget {
   final bool boardOpened;
   final int baseRank;
   final Set<String> playableShortCards;
+  final String? highlightedShortCard;
+  final Map<String, GlobalKey>? slotKeys;
   final bool isCompact;
   final void Function(String suit, int rank)? onSlotTap;
 
@@ -416,6 +428,7 @@ class _SuitLadderRow extends StatelessWidget {
     final bool isPlayableFromHand =
         playableShortCards.contains(shortKey) && !isPlaced;
     final bool isBaseColumn = boardOpened && rank == baseRank;
+    final bool isHighlighted = isPlaced && highlightedShortCard == shortKey;
 
     final Widget slotChild;
     if (isPlaced) {
@@ -425,11 +438,21 @@ class _SuitLadderRow extends StatelessWidget {
         curve: Curves.easeOutCubic,
         height: slotHeight,
         decoration: BoxDecoration(
-          color: palette.cardIvory,
+          color: isHighlighted
+              ? Color.lerp(palette.cardIvory, palette.brassBright, 0.14)
+              : palette.cardIvory,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isBaseColumn ? palette.brassGold : palette.cardBorder,
-            width: isBaseColumn ? 2.0 : 1.1,
+            color: isHighlighted
+                ? palette.brassBright
+                : isBaseColumn
+                ? palette.brassGold
+                : palette.cardBorder,
+            width: isHighlighted
+                ? 2.2
+                : isBaseColumn
+                ? 2.0
+                : 1.1,
           ),
           boxShadow: [
             BoxShadow(
@@ -437,6 +460,12 @@ class _SuitLadderRow extends StatelessWidget {
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
+            if (isHighlighted)
+              BoxShadow(
+                color: palette.brassGold.withValues(alpha: 0.42),
+                blurRadius: 8,
+                spreadRadius: 0.8,
+              ),
           ],
         ),
         child: FittedBox(
@@ -565,7 +594,7 @@ class _SuitLadderRow extends StatelessWidget {
       );
     }
 
-    return AnimatedSwitcher(
+    final switcher = AnimatedSwitcher(
       duration: const Duration(milliseconds: 240),
       reverseDuration: const Duration(milliseconds: 160),
       switchInCurve: Curves.easeOutBack,
@@ -581,5 +610,11 @@ class _SuitLadderRow extends StatelessWidget {
       },
       child: slotChild,
     );
+
+    final slotKey = slotKeys?['${canonicalSuit}_$rank'];
+    if (slotKey != null) {
+      return KeyedSubtree(key: slotKey, child: switcher);
+    }
+    return switcher;
   }
 }

@@ -18,6 +18,7 @@ class SeatBadgeWidget extends StatelessWidget {
     this.isCompact = false,
     this.statusText,
     this.lastDelta,
+    this.capturedBadges = const <String>[],
   });
 
   final String playerName;
@@ -30,6 +31,7 @@ class SeatBadgeWidget extends StatelessWidget {
   final bool isCompact;
   final String? statusText;
   final int? lastDelta;
+  final List<String> capturedBadges;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +67,8 @@ class SeatBadgeWidget extends StatelessWidget {
       label:
           '$playerName ($seatLabel), $cardCount cards, score $signedScore'
           '${isAnnouncer ? ', announcer' : ''}'
-          '${isCurrentTurn ? ', active turn' : ''}',
+          '${isCurrentTurn ? ', active turn' : ''}'
+          '${capturedBadges.isNotEmpty ? ', captured ${capturedBadges.join(' ')}' : ''}',
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
@@ -237,7 +240,63 @@ class SeatBadgeWidget extends StatelessWidget {
                 ),
               ),
             ],
+            if (capturedBadges.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final badge in capturedBadges)
+                    _CapturedCardChip(label: badge, isCompact: isCompact),
+                ],
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CapturedCardChip extends StatelessWidget {
+  const _CapturedCardChip({required this.label, required this.isCompact});
+
+  final String label;
+  final bool isCompact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TafaronColors.of(context);
+    final isRed = label.contains('♥') || label.contains('♦');
+    final isKingOfHearts = label == 'R♥';
+    final suitColor = isRed ? palette.suitCrimson : palette.suitObsidian;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 5 : 6,
+        vertical: 1.5,
+      ),
+      decoration: BoxDecoration(
+        color: palette.cardIvory,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: isKingOfHearts ? palette.suitCrimson : palette.brassGold,
+          width: isKingOfHearts ? 1.5 : 1.1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (isKingOfHearts ? palette.suitCrimson : palette.brassGold)
+                .withValues(alpha: 0.28),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: isCompact ? 10 : 11,
+          fontWeight: FontWeight.w900,
+          color: suitColor,
         ),
       ),
     );
