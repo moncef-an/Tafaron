@@ -751,4 +751,33 @@ void main() {
     expect(newUrlCalled, isTrue);
     expect(find.byKey(const Key('contract_option_roi_de_coeur')), findsOneWidget);
   });
+
+  testWidgets('Lobby renders cleanly without overflow on 360x740 mobile viewport', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final apiClient = TafaronApiClient(
+      baseUrl: 'http://localhost:8080',
+      httpClient: MockClient(
+        (_) async => _jsonResponse(<String, dynamic>{'error': 'unused'}, 404),
+      ),
+    );
+    final controller = MatchController(apiClient: apiClient);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(TafaronApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(find.text('TAFARON'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('server_settings_toggle')));
+    await tester.tap(find.byKey(const Key('server_settings_toggle')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('backend_url_field')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

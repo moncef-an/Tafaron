@@ -311,15 +311,26 @@ class _LobbyScreenState extends State<LobbyScreen> {
             children: [
               Row(
                 children: [
-                  Text(
-                    'TAFARON',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.4,
-                      color: isDark ? palette.brassBright : theme.colorScheme.primary,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'TAFARON',
+                          maxLines: 1,
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                            color: isDark
+                                ? palette.brassBright
+                                : theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   if (widget.onToggleTheme != null)
                     IconButton(
                       onPressed: widget.onToggleTheme,
