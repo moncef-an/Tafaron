@@ -1,0 +1,905 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/tafaron_models.dart';
+import '../services/api_client.dart';
+import '../services/match_ws_client.dart';
+
+enum _PendingWsKind { state, actionResult }
+
+class _PendingWsWaiter {
+  _PendingWsWaiter(this.kind);
+
+  final _PendingWsKind kind;
+  final Completer<_WsOutcome> completer = Completer<_WsOutcome>();
+
+  void complete(_WsOutcome outcome) {
+    if (!completer.isCompleted) {
+      completer.complete(outcome);
+    }
+  }
+}
+
+class _WsOutcome {
+  const _WsOutcome({
+    this.succeeded = false,
+    this.serverError,
+    this.shouldFallbackToRest = false,
+  });
+
+  final bool succeeded;
+  final String? serverError;
+  final bool shouldFallbackToRest;
+}
+
+/// Manages active match state, WebSocket streaming with automatic REST fallback,
+/// deal score delta calculation, completed trick reconstruction, and metadata loading.
+class MatchController extends ChangeNotifier {
+  factory MatchController({
+    TafaronApiClient? apiClient,
+    MatchWsClient? wsClient,
+    String defaultPlayerId = TafaronApiClient.defaultPlayerId,
+    Duration actionTimeout = const Duration(seconds: 10),
+  }) {
+    final effectiveApi = apiClient ?? TafaronApiClient();
+    final effectiveWs =
+        wsClient ?? MatchWsClient(baseUrl: effectiveApi.baseUrl);
+    return MatchController._(
+      effectiveApi,
+      apiClient == null,
+      effectiveWs,
+      wsClient == null,
+      defaultPlayerId,
+      actionTimeout,
+    );
+  }
+
+  MatchController._(
+    this._apiClient,
+    this._ownsApiClient,
+    this._wsClient,
+    this._ownsWsClient,
+    this.defaultPlayerId,
+    this._actionTimeout,
+  ) {
+    _wsSubscription = _wsClient.events.listen(_onWsEvent);
+    _wsConnected = _wsClient.isConnected;
+  }
+
+  final TafaronApiClient _apiClient;
+  final bool _ownsApiClient;
+  final MatchWsClient _wsClient;
+  final bool _ownsWsClient;
+  final Duration _actionTimeout;
+  final String defaultPlayerId;
+
+  StreamSubscription<WsInboundEvent>? _wsSubscription;
+  _PendingWsWaiter? _pendingWsWaiter;
+
+  MatchStateModel? _matchState;
+  RulesModel? _rules;
+  List<PlayerStatsModel> _playerStats = const <PlayerStatsModel>[];
+  List<MatchSummaryModel> _matchHistory = const <MatchSummaryModel>[];
+  MatchDetailModel? _selectedMatchDetail;
+
+  List<BotEventModel> _recentBotEvents = const <BotEventModel>[];
+  List<TrickCardModel> _lastCompletedTrick = const <TrickCardModel>[];
+  int? _lastCompletedTrickWinner;
+
+  int? _humanPosition;
+  int? _trackedDealNumber;
+  Map<String, int> _dealStartScores = const <String, int>{};
+  Map<String, int>? _lastKnownCumulativeScores;
+
+  int _busyOperations = 0;
+  bool _actionInFlight = false;
+  String? _errorMessage;
+  bool _wsConnected = false;
+  bool _disposed = false;
+
+  MatchStateModel? get matchState => _matchState;
+  RulesModel? get rules => _rules;
+  List<PlayerStatsModel> get playerStats => _playerStats;
+  List<MatchSummaryModel> get matchHistory => _matchHistory;
+  MatchDetailModel? get selectedMatchDetail => _selectedMatchDetail;
+
+  List<BotEventModel> get recentBotEvents => _recentBotEvents;
+  List<TrickCardModel> get lastCompletedTrick => _lastCompletedTrick;
+
+  /// Winner seat (`0..3`) of the latest trick, reconstructed when backend omits `last_trick_winner`.
+  int? get lastCompletedTrickWinner =>
+      _matchState?.lastTrickWinner ?? _lastCompletedTrickWinner;
+
+  bool get isBusy => _busyOperations > 0;
+  String? get errorMessage => _errorMessage;
+  bool get wsConnected => _wsConnected;
+  bool get isDisposed => _disposed;
+
+  /// Human seat (`0=North`..`3=West`), inferred from `opponent_card_counts`
+  /// or remembered across `match_finished`.
+  int? get humanPosition => _matchState?.inferredHumanPosition ?? _humanPosition;
+
+  String get humanSeatName => TafaronSeat.nameOf(humanPosition ?? 0);
+
+  bool get isWaitingContract => _matchState?.isWaitingContract ?? false;
+  bool get isPlayingDeal => _matchState?.isPlayingDeal ?? false;
+  bool get isDealFinished => _matchState?.isDealFinished ?? false;
+  bool get isMatchFinished => _matchState?.isMatchFinished ?? false;
+
+  bool get isHumanAnnouncer =>
+      _matchState != null &&
+      humanPosition != null &&
+      _matchState!.announcer == humanPosition;
+
+  bool get canHumanSelectContract => isWaitingContract && isHumanAnnouncer;
+
+  bool get isReussite =>
+      _matchState?.activeContract?.slug == TafaronContract.reussite.slug;
+
+  /// Snapshot of `cumulative_scores` captured at the start of the active deal.
+  Map<String, int> get dealStartScores => _dealStartScores;
+
+  /// Client-computed score delta for the finished deal (`cumulative_scores - dealStartScores`).
+  ///
+  /// Fixes backend quirk #2 where `last_deal_scores` is omitted on deal 1 and
+  /// off-by-one on subsequent deals. Returns `null` unless `status == 'deal_finished'`.
+  Map<String, int>? get currentDealScoreDelta {
+    final state = _matchState;
+    if (state == null || !state.isDealFinished) {
+      return null;
+    }
+    final delta = <String, int>{};
+    for (final seat in TafaronSeat.names) {
+      final endScore = state.cumulativeScores[seat] ?? 0;
+      final startScore = _dealStartScores[seat] ?? 0;
+      delta[seat] = endScore - startScore;
+    }
+    return Map<String, int>.unmodifiable(delta);
+  }
+
+  /// Clears any displayed [errorMessage].
+  void clearError() {
+    if (_disposed || _errorMessage == null) {
+      return;
+    }
+    _errorMessage = null;
+    _notifySafely();
+  }
+
+  /// Creates a new match via REST and connects the live WebSocket stream.
+  Future<bool> createMatch({
+    String mode = 'standard_24',
+    String? category,
+    String? playerName,
+    int? playerPosition,
+    String? botDifficulty,
+  }) async {
+    if (_disposed || _actionInFlight) {
+      return false;
+    }
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      await _wsClient.disconnect(emitDisconnected: false);
+      if (_disposed) {
+        return false;
+      }
+
+      _resetMatchTracking(initialHumanPosition: playerPosition);
+      final state = await _apiClient.createMatch(
+        mode: mode,
+        category: category,
+        playerName: playerName,
+        playerPosition: playerPosition,
+        botDifficulty: botDifficulty,
+      );
+      if (_disposed) {
+        return false;
+      }
+
+      _applyMatchState(state);
+      _notifySafely();
+
+      await _connectWsBestEffort(state.matchId);
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return false;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return false;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Attaches the controller to an existing [matchId] via REST + WebSocket.
+  Future<bool> attachToMatch(String matchId) async {
+    if (_disposed || _actionInFlight) {
+      return false;
+    }
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      await _wsClient.disconnect(emitDisconnected: false);
+      if (_disposed) {
+        return false;
+      }
+
+      _resetMatchTracking();
+      final state = await _apiClient.getMatchState(matchId);
+      if (_disposed) {
+        return false;
+      }
+
+      _applyMatchState(state);
+      _notifySafely();
+
+      await _connectWsBestEffort(matchId);
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return false;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return false;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Attempts to (re)connect the WebSocket for the active match.
+  Future<bool> reconnectWebSocket() async {
+    final matchId = _matchState?.matchId;
+    if (_disposed || matchId == null || matchId.isEmpty) {
+      return false;
+    }
+    await _connectWsBestEffort(matchId);
+    _notifySafely();
+    return _wsConnected;
+  }
+
+  /// Disconnects from the active match and clears match state.
+  Future<void> leaveMatch() async {
+    if (_disposed) {
+      return;
+    }
+    _cancelPendingWaiterWithFallback();
+    await _wsClient.disconnect(emitDisconnected: false);
+    if (_disposed) {
+      return;
+    }
+    _wsConnected = false;
+    _matchState = null;
+    _resetMatchTracking();
+    _errorMessage = null;
+    _notifySafely();
+  }
+
+  /// Selects a contract (`slug`, ID, or display name from `unplayed_contracts`).
+  Future<bool> selectContract(String contract) async {
+    final state = _matchState;
+    if (_disposed || _actionInFlight || state == null) {
+      return false;
+    }
+    final normalizedSlug = ContractMapper.toSlug(contract);
+    return _runMatchAction(
+      wsKind: _PendingWsKind.actionResult,
+      wsSend: () => _wsClient.sendSelectContract(normalizedSlug),
+      restFallback: () async {
+        final resp = await _apiClient.selectContract(
+          state.matchId,
+          normalizedSlug,
+        );
+        _applyActionResult(resp.botEvents, resp.matchState);
+      },
+    );
+  }
+
+  /// Plays [card] on the human player's turn.
+  Future<bool> playCard(CardModel card) async {
+    final state = _matchState;
+    if (_disposed || _actionInFlight || state == null) {
+      return false;
+    }
+    return _runMatchAction(
+      wsKind: _PendingWsKind.actionResult,
+      wsSend: () => _wsClient.sendPlayCard(card),
+      restFallback: () async {
+        final resp = await _apiClient.playCard(state.matchId, card);
+        _applyActionResult(
+          resp.botEvents,
+          resp.matchState,
+          humanPlayedCard: card,
+        );
+      },
+      humanPlayedCard: card,
+    );
+  }
+
+  /// Passes the human player's turn in Réussite when `mustPass` is true.
+  Future<bool> passReussite() async {
+    final state = _matchState;
+    if (_disposed || _actionInFlight || state == null) {
+      return false;
+    }
+    return _runMatchAction(
+      wsKind: _PendingWsKind.actionResult,
+      wsSend: _wsClient.sendPass,
+      restFallback: () async {
+        final resp = await _apiClient.passReussite(state.matchId);
+        _applyActionResult(resp.botEvents, resp.matchState);
+      },
+    );
+  }
+
+  /// Advances from `deal_finished` to the next deal (or `match_finished`).
+  Future<bool> nextDeal() async {
+    final state = _matchState;
+    if (_disposed || _actionInFlight || state == null) {
+      return false;
+    }
+    return _runMatchAction(
+      wsKind: _PendingWsKind.state,
+      wsSend: _wsClient.sendNextDeal,
+      restFallback: () async {
+        final nextState = await _apiClient.nextDeal(state.matchId);
+        _applyMatchState(nextState);
+      },
+    );
+  }
+
+  /// Refreshes the active match state via WS (`get_state`) with REST fallback.
+  Future<bool> refreshState() async {
+    final state = _matchState;
+    if (_disposed || _actionInFlight || state == null) {
+      return false;
+    }
+    return _runMatchAction(
+      wsKind: _PendingWsKind.state,
+      wsSend: _wsClient.sendGetState,
+      restFallback: () async {
+        final fresh = await _apiClient.getMatchState(state.matchId);
+        _applyMatchState(fresh);
+      },
+    );
+  }
+
+  /// Loads game rules from `GET /api/v1/rules`.
+  Future<RulesModel?> loadRules() async {
+    if (_disposed) {
+      return null;
+    }
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+    try {
+      final loaded = await _apiClient.getRules();
+      if (_disposed) {
+        return null;
+      }
+      _rules = loaded;
+      return loaded;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Loads player statistics (`playerId` defaults to `'human-1'`).
+  Future<List<PlayerStatsModel>> loadStats({
+    String? playerId,
+    String? category,
+  }) async {
+    if (_disposed) {
+      return const <PlayerStatsModel>[];
+    }
+    final targetPlayer = playerId ?? defaultPlayerId;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+    try {
+      final List<PlayerStatsModel> loaded;
+      if (category != null && category.isNotEmpty) {
+        final single = await _apiClient.getPlayerStats(
+          playerId: targetPlayer,
+          category: category,
+        );
+        loaded = List<PlayerStatsModel>.unmodifiable(<PlayerStatsModel>[
+          single,
+        ]);
+      } else {
+        loaded = List<PlayerStatsModel>.unmodifiable(
+          await _apiClient.getAllPlayerStats(playerId: targetPlayer),
+        );
+      }
+      if (_disposed) {
+        return const <PlayerStatsModel>[];
+      }
+      _playerStats = loaded;
+      return loaded;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return const <PlayerStatsModel>[];
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return const <PlayerStatsModel>[];
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Loads recent historical matches (`playerId` defaults to `'human-1'`).
+  Future<List<MatchSummaryModel>> loadHistory({
+    String? playerId,
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    if (_disposed) {
+      return const <MatchSummaryModel>[];
+    }
+    final targetPlayer = playerId ?? defaultPlayerId;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+    try {
+      final loaded = List<MatchSummaryModel>.unmodifiable(
+        await _apiClient.getPlayerMatchHistory(
+          playerId: targetPlayer,
+          limit: limit,
+          offset: offset,
+        ),
+      );
+      if (_disposed) {
+        return const <MatchSummaryModel>[];
+      }
+      _matchHistory = loaded;
+      return loaded;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return const <MatchSummaryModel>[];
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return const <MatchSummaryModel>[];
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Loads deal-by-deal history for a specific completed match.
+  Future<MatchDetailModel?> loadMatchDetail(String matchId) async {
+    if (_disposed) {
+      return null;
+    }
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+    try {
+      final detail = await _apiClient.getMatchHistory(matchId);
+      if (_disposed) {
+        return null;
+      }
+      _selectedMatchDetail = detail;
+      return detail;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  CardModel? _pendingHumanPlayedCard;
+
+  Future<bool> _runMatchAction({
+    required _PendingWsKind wsKind,
+    required VoidCallback wsSend,
+    required Future<void> Function() restFallback,
+    CardModel? humanPlayedCard,
+  }) async {
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      if (_wsConnected && _wsClient.isConnected) {
+        final waiter = _PendingWsWaiter(wsKind);
+        _pendingWsWaiter = waiter;
+        _pendingHumanPlayedCard = humanPlayedCard;
+
+        var sendFailed = false;
+        try {
+          wsSend();
+        } catch (_) {
+          sendFailed = true;
+        }
+
+        if (!sendFailed) {
+          final outcome = await waiter.completer.future.timeout(
+            _actionTimeout,
+            onTimeout: () => const _WsOutcome(shouldFallbackToRest: true),
+          );
+          if (identical(_pendingWsWaiter, waiter)) {
+            _pendingWsWaiter = null;
+            _pendingHumanPlayedCard = null;
+          }
+          if (_disposed) {
+            return false;
+          }
+          if (outcome.succeeded) {
+            return true;
+          }
+          if (outcome.serverError != null) {
+            _errorMessage = outcome.serverError;
+            return false;
+          }
+          // Transport error / disconnect / timeout: drop WS and fall back to REST.
+          _wsConnected = false;
+        } else {
+          if (identical(_pendingWsWaiter, waiter)) {
+            _pendingWsWaiter = null;
+            _pendingHumanPlayedCard = null;
+          }
+          _wsConnected = false;
+        }
+      }
+
+      if (_disposed) {
+        return false;
+      }
+
+      await restFallback();
+      return !_disposed;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return false;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return false;
+    } finally {
+      _pendingHumanPlayedCard = null;
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  Future<void> _connectWsBestEffort(String matchId) async {
+    try {
+      await _wsClient.connect(matchId);
+      if (!_disposed) {
+        _wsConnected = _wsClient.isConnected;
+      }
+    } catch (_) {
+      if (!_disposed) {
+        _wsConnected = false;
+      }
+    }
+  }
+
+  void _onWsEvent(WsInboundEvent event) {
+    if (_disposed) {
+      return;
+    }
+    switch (event) {
+      case WsConnectionStatusEvent(:final status):
+        final connected = status == WsConnectionStatus.connected;
+        final changed = _wsConnected != connected;
+        _wsConnected = connected;
+        if (!connected) {
+          _cancelPendingWaiterWithFallback();
+        }
+        if (changed) {
+          _notifySafely();
+        }
+
+      case WsStateEvent(:final matchState):
+        _applyMatchState(matchState);
+        final waiter = _pendingWsWaiter;
+        if (waiter != null && waiter.kind == _PendingWsKind.state) {
+          _pendingWsWaiter = null;
+          _pendingHumanPlayedCard = null;
+          waiter.complete(const _WsOutcome(succeeded: true));
+        }
+        _notifySafely();
+
+      case WsActionResultEvent(:final botEvents, :final matchState):
+        _applyActionResult(
+          botEvents,
+          matchState,
+          humanPlayedCard: _pendingHumanPlayedCard,
+        );
+        final waiter = _pendingWsWaiter;
+        if (waiter != null && waiter.kind == _PendingWsKind.actionResult) {
+          _pendingWsWaiter = null;
+          _pendingHumanPlayedCard = null;
+          waiter.complete(const _WsOutcome(succeeded: true));
+        }
+        _notifySafely();
+
+      case WsErrorEvent(:final message, :final isTransportError):
+        if (isTransportError) {
+          _wsConnected = false;
+          _cancelPendingWaiterWithFallback();
+          _notifySafely();
+          return;
+        }
+        _errorMessage = message;
+        final waiter = _pendingWsWaiter;
+        if (waiter != null) {
+          _pendingWsWaiter = null;
+          _pendingHumanPlayedCard = null;
+          waiter.complete(_WsOutcome(serverError: message));
+        }
+        _notifySafely();
+    }
+  }
+
+  void _applyActionResult(
+    List<BotEventModel> botEvents,
+    MatchStateModel nextState, {
+    CardModel? humanPlayedCard,
+  }) {
+    final prevState = _matchState;
+    _recentBotEvents = List<BotEventModel>.unmodifiable(botEvents);
+    _reconstructCompletedTrick(
+      prevState: prevState,
+      nextState: nextState,
+      botEvents: botEvents,
+      explicitHumanCard: humanPlayedCard,
+    );
+    _applyMatchState(nextState, preserveBotContext: true);
+  }
+
+  void _applyMatchState(
+    MatchStateModel nextState, {
+    bool preserveBotContext = false,
+  }) {
+    final inferred = nextState.inferredHumanPosition;
+    if (inferred != null) {
+      _humanPosition = inferred;
+    }
+
+    final dealChanged =
+        !nextState.isMatchFinished &&
+        nextState.currentDeal > 0 &&
+        _trackedDealNumber != nextState.currentDeal;
+
+    if (dealChanged) {
+      _trackedDealNumber = nextState.currentDeal;
+      if (nextState.isDealFinished) {
+        _dealStartScores = _lastKnownCumulativeScores ?? const <String, int>{};
+      } else {
+        _dealStartScores = Map<String, int>.unmodifiable(
+          nextState.cumulativeScores,
+        );
+      }
+      if (!preserveBotContext) {
+        _recentBotEvents = const <BotEventModel>[];
+      }
+      _lastCompletedTrick = const <TrickCardModel>[];
+      _lastCompletedTrickWinner = null;
+    } else if (nextState.isMatchFinished) {
+      _trackedDealNumber = null;
+    }
+
+    if (nextState.cumulativeScores.isNotEmpty) {
+      _lastKnownCumulativeScores = Map<String, int>.unmodifiable(
+        nextState.cumulativeScores,
+      );
+    }
+
+    _matchState = nextState;
+  }
+
+  void _reconstructCompletedTrick({
+    required MatchStateModel? prevState,
+    required MatchStateModel nextState,
+    required List<BotEventModel> botEvents,
+    CardModel? explicitHumanCard,
+  }) {
+    final contractSlug =
+        nextState.activeContract?.slug ?? prevState?.activeContract?.slug;
+    if (contractSlug == TafaronContract.reussite.slug) {
+      _lastCompletedTrick = const <TrickCardModel>[];
+      _lastCompletedTrickWinner = null;
+      return;
+    }
+
+    final workingTrick = List<TrickCardModel>.from(
+      prevState?.currentTrick ?? const <TrickCardModel>[],
+    );
+
+    final humanPos =
+        prevState?.inferredHumanPosition ??
+        nextState.inferredHumanPosition ??
+        _humanPosition;
+
+    final playedHumanCard =
+        explicitHumanCard ?? _inferHumanCardPlayed(prevState, nextState);
+
+    if (playedHumanCard != null && humanPos != null) {
+      workingTrick.add(
+        TrickCardModel(
+          position: humanPos,
+          player: TafaronSeat.nameOf(humanPos),
+          card: playedHumanCard,
+        ),
+      );
+      if (workingTrick.length == 4) {
+        _recordCompletedTrick(workingTrick);
+        workingTrick.clear();
+      }
+    }
+
+    for (final evt in botEvents) {
+      if (!evt.isCardPlayed || evt.card == null) {
+        continue;
+      }
+      workingTrick.add(
+        TrickCardModel(
+          position: evt.position,
+          player: evt.playerName.isNotEmpty
+              ? evt.playerName
+              : TafaronSeat.nameOf(evt.position),
+          card: evt.card!,
+        ),
+      );
+      if (workingTrick.length == 4) {
+        _recordCompletedTrick(workingTrick);
+        workingTrick.clear();
+      }
+    }
+  }
+
+  CardModel? _inferHumanCardPlayed(
+    MatchStateModel? prevState,
+    MatchStateModel nextState,
+  ) {
+    if (prevState == null) {
+      return null;
+    }
+    if (prevState.humanHand.length != nextState.humanHand.length + 1) {
+      return null;
+    }
+    for (final prevCard in prevState.humanHand) {
+      final stillInHand = nextState.humanHand.any(
+        (nextCard) => prevCard.sameCard(nextCard),
+      );
+      if (!stillInHand) {
+        return prevCard;
+      }
+    }
+    return null;
+  }
+
+  void _recordCompletedTrick(List<TrickCardModel> trick) {
+    if (trick.length != 4) {
+      return;
+    }
+    _lastCompletedTrick = List<TrickCardModel>.unmodifiable(trick);
+    final leadSuit = TafaronSuit.canonical(trick.first.card.suit);
+    var winner = trick.first.position;
+    var bestRank = trick.first.card.rank;
+    for (var i = 1; i < trick.length; i++) {
+      final entry = trick[i];
+      if (TafaronSuit.canonical(entry.card.suit) == leadSuit &&
+          entry.card.rank > bestRank) {
+        bestRank = entry.card.rank;
+        winner = entry.position;
+      }
+    }
+    _lastCompletedTrickWinner = winner;
+  }
+
+  void _resetMatchTracking({int? initialHumanPosition}) {
+    _humanPosition =
+        (initialHumanPosition != null &&
+            TafaronSeat.isValid(initialHumanPosition))
+        ? initialHumanPosition
+        : null;
+    _trackedDealNumber = null;
+    _dealStartScores = const <String, int>{};
+    _lastKnownCumulativeScores = null;
+    _recentBotEvents = const <BotEventModel>[];
+    _lastCompletedTrick = const <TrickCardModel>[];
+    _lastCompletedTrickWinner = null;
+  }
+
+  void _cancelPendingWaiterWithFallback() {
+    final waiter = _pendingWsWaiter;
+    if (waiter != null) {
+      _pendingWsWaiter = null;
+      _pendingHumanPlayedCard = null;
+      waiter.complete(const _WsOutcome(shouldFallbackToRest: true));
+    }
+  }
+
+  void _beginBusy() {
+    _busyOperations++;
+  }
+
+  void _endBusy() {
+    if (_busyOperations > 0) {
+      _busyOperations--;
+    }
+  }
+
+  void _notifySafely() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _cancelPendingWaiterWithFallback();
+    unawaited(_wsSubscription?.cancel());
+    _wsSubscription = null;
+    if (_ownsWsClient) {
+      unawaited(_wsClient.dispose());
+    } else {
+      unawaited(_wsClient.disconnect(emitDisconnected: false));
+    }
+    if (_ownsApiClient) {
+      _apiClient.close();
+    }
+    super.dispose();
+  }
+}
