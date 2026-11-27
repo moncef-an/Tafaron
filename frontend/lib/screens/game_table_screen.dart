@@ -663,7 +663,7 @@ class _GameTableScreenState extends State<GameTableScreen>
         ];
       });
 
-      _flightController.duration = const Duration(milliseconds: 260);
+      _flightController.duration = const Duration(milliseconds: 360);
       try {
         await _flightController.forward(from: 0.0);
       } catch (_) {
@@ -698,7 +698,7 @@ class _GameTableScreenState extends State<GameTableScreen>
       if (humanPlayed != null || i > 0) {
         final okPace = await _waitPaced(
           epoch,
-          const Duration(milliseconds: 220),
+          const Duration(milliseconds: 380),
         );
         if (!okPace) return;
       }
@@ -711,7 +711,7 @@ class _GameTableScreenState extends State<GameTableScreen>
         });
         final okPass = await _waitPaced(
           epoch,
-          const Duration(milliseconds: 180),
+          const Duration(milliseconds: 340),
         );
         if (!okPass) return;
         continue;
