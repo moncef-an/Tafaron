@@ -1443,6 +1443,151 @@ class MatchDetailModel extends MatchSummaryModel {
   );
 }
 
+/// Player seated in an online waiting room.
+@immutable
+class RoomPlayerModel {
+  const RoomPlayerModel({
+    required this.playerId,
+    required this.playerName,
+    required this.position,
+    this.isHost = false,
+    this.isBot = false,
+    this.joinedAt,
+  });
+
+  factory RoomPlayerModel.fromJson(Map<String, dynamic> json) {
+    return RoomPlayerModel(
+      playerId: _asString(json['player_id']),
+      playerName: _asString(json['player_name']),
+      position: _asInt(json['position']),
+      isHost: _asBool(json['is_host']),
+      isBot: _asBool(json['is_bot']),
+      joinedAt: _asDateTime(json['joined_at']),
+    );
+  }
+
+  final String playerId;
+  final String playerName;
+  final int position;
+  final bool isHost;
+  final bool isBot;
+  final DateTime? joinedAt;
+
+  String get seatName => TafaronSeat.nameOf(position);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'player_id': playerId,
+    'player_name': playerName,
+    'position': position,
+    'is_host': isHost,
+    'is_bot': isBot,
+    if (joinedAt != null) 'joined_at': joinedAt!.toIso8601String(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RoomPlayerModel &&
+          playerId == other.playerId &&
+          playerName == other.playerName &&
+          position == other.position &&
+          isHost == other.isHost &&
+          isBot == other.isBot &&
+          joinedAt == other.joinedAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(playerId, playerName, position, isHost, isBot, joinedAt);
+}
+
+/// Online multiplayer room state (`POST /api/v1/rooms`, `GET /api/v1/rooms/{id}`).
+@immutable
+class RoomModel {
+  const RoomModel({
+    required this.roomId,
+    required this.code,
+    required this.visibility,
+    required this.status,
+    required this.mode,
+    required this.hostPlayerId,
+    this.maxPlayers = 4,
+    this.players = const <RoomPlayerModel>[],
+    this.matchId,
+  });
+
+  factory RoomModel.fromJson(Map<String, dynamic> json) {
+    final rawMatchId = _asString(json['match_id']);
+    final parsedMax = _asInt(json['max_players'], 4);
+    return RoomModel(
+      roomId: _asString(json['room_id']),
+      code: _asString(json['code']),
+      visibility: _asString(json['visibility'], 'private'),
+      status: _asString(json['status'], 'waiting'),
+      mode: _asString(json['mode'], 'standard_24'),
+      hostPlayerId: _asString(json['host_player_id']),
+      maxPlayers: parsedMax > 0 ? parsedMax : 4,
+      players: _asModelList(json['players'], RoomPlayerModel.fromJson),
+      matchId: rawMatchId.isNotEmpty ? rawMatchId : null,
+    );
+  }
+
+  final String roomId;
+  final String code;
+  final String visibility;
+  final String status;
+  final String mode;
+  final String hostPlayerId;
+  final int maxPlayers;
+  final List<RoomPlayerModel> players;
+  final String? matchId;
+
+  bool get isPublic => visibility.toLowerCase() == 'public';
+  bool get isPrivate => visibility.toLowerCase() == 'private';
+  int get playerCount => players.length;
+  bool get isFull => playerCount >= maxPlayers;
+  bool get canStart => playerCount == maxPlayers;
+  bool get hasMatchStarted => matchId != null && matchId!.isNotEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'room_id': roomId,
+    'code': code,
+    'visibility': visibility,
+    'status': status,
+    'mode': mode,
+    'host_player_id': hostPlayerId,
+    'max_players': maxPlayers,
+    'players': players.map((p) => p.toJson()).toList(growable: false),
+    if (matchId != null) 'match_id': matchId,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RoomModel &&
+          roomId == other.roomId &&
+          code == other.code &&
+          visibility == other.visibility &&
+          status == other.status &&
+          mode == other.mode &&
+          hostPlayerId == other.hostPlayerId &&
+          maxPlayers == other.maxPlayers &&
+          listEquals(players, other.players) &&
+          matchId == other.matchId;
+
+  @override
+  int get hashCode => Object.hash(
+    roomId,
+    code,
+    visibility,
+    status,
+    mode,
+    hostPlayerId,
+    maxPlayers,
+    Object.hashAll(players),
+    matchId,
+  );
+}
+
 String _asString(Object? value, [String fallback = '']) {
   if (value is String) {
     return value;

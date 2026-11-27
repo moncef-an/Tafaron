@@ -1555,4 +1555,206 @@ void main() {
       await wsClient.dispose();
     });
   });
+
+  group('Online Rooms (Models, API Client, Controller Validation)', () {
+    Map<String, dynamic> roomJson({
+      String roomId = 'room-1',
+      String code = 'TAF123',
+      String visibility = 'private',
+      String status = 'waiting',
+      String mode = 'standard_24',
+      String hostPlayerId = 'human-1',
+      int maxPlayers = 4,
+      int playerCount = 1,
+      String? matchId,
+    }) {
+      return <String, dynamic>{
+        'room_id': roomId,
+        'code': code,
+        'visibility': visibility,
+        'status': status,
+        'mode': mode,
+        'host_player_id': hostPlayerId,
+        'max_players': maxPlayers,
+        'players': <Map<String, dynamic>>[
+          for (var i = 0; i < playerCount; i++)
+            <String, dynamic>{
+              'player_id': i == 0 ? 'human-1' : 'p-$i',
+              'player_name': i == 0 ? 'Host' : 'Player $i',
+              'position': i % 4,
+              'is_host': i == 0,
+            },
+        ],
+        'match_id': ?matchId,
+      };
+    }
+
+    test('parses RoomModel and RoomPlayerModel safely', () {
+      final room = RoomModel.fromJson(
+        roomJson(visibility: 'public', playerCount: 3, matchId: null),
+      );
+      expect(room.roomId, 'room-1');
+      expect(room.code, 'TAF123');
+      expect(room.isPublic, isTrue);
+      expect(room.isPrivate, isFalse);
+      expect(room.playerCount, 3);
+      expect(room.canStart, isFalse);
+      expect(room.hasMatchStarted, isFalse);
+      expect(room.players.first.isHost, isTrue);
+      expect(room.players.first.seatName, 'North');
+
+      final emptyRoom = RoomModel.fromJson(const <String, dynamic>{});
+      expect(emptyRoom.maxPlayers, 4);
+      expect(emptyRoom.players, isEmpty);
+      expect(emptyRoom.matchId, isNull);
+    });
+
+    test(
+      'calls all Room REST endpoints and enforces < 4 and > 4 validation',
+      () async {
+        var startCalled = false;
+        final mockHttp = MockClient((request) async {
+          final path = request.url.path;
+          if (request.method == 'POST' && path == '/api/v1/rooms') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            return _jsonResponse(
+              roomJson(
+                visibility: body['visibility'] as String? ?? 'private',
+                playerCount: 1,
+              ),
+              201,
+            );
+          }
+          if (request.method == 'POST' && path == '/api/v1/rooms/matchmake') {
+            return _jsonResponse(
+              roomJson(visibility: 'public', playerCount: 2),
+            );
+          }
+          if (request.method == 'GET' && path == '/api/v1/rooms/public') {
+            return _jsonResponse(<Map<String, dynamic>>[
+              roomJson(
+                roomId: 'pub-full',
+                code: 'FULL04',
+                visibility: 'public',
+                playerCount: 4,
+              ),
+            ]);
+          }
+          if (request.method == 'POST' && path == '/api/v1/rooms/join') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            if (body['code'] == 'OVER4') {
+              return _jsonResponse(<String, dynamic>{
+                'error': 'room_full',
+                'message': 'room is full (4/4)',
+              }, 409);
+            }
+            return _jsonResponse(
+              roomJson(code: body['code'] as String, playerCount: 4),
+            );
+          }
+          if (request.method == 'GET' && path == '/api/v1/rooms/room-1') {
+            return _jsonResponse(
+              roomJson(playerCount: 4, matchId: 'match-online-1'),
+            );
+          }
+          if (request.method == 'POST' &&
+              path == '/api/v1/rooms/room-1/start') {
+            startCalled = true;
+            return _jsonResponse(
+              roomJson(playerCount: 4, matchId: 'match-online-1'),
+            );
+          }
+          if (request.method == 'POST' &&
+              path == '/api/v1/rooms/room-1/leave') {
+            return _jsonResponse(<String, dynamic>{'ok': true});
+          }
+          if (request.method == 'GET' &&
+              path == '/api/v1/matches/match-online-1') {
+            return _jsonResponse(<String, dynamic>{
+              'match_id': 'match-online-1',
+              'mode': 'standard_24',
+              'category': 'online',
+              'status': 'waiting_contract',
+              'total_deals': 24,
+              'current_deal': 1,
+              'current_series': 1,
+              'shuffler': 0,
+              'announcer': 1,
+              'current_turn': 1,
+              'is_human_turn': false,
+              'must_pass': false,
+              'opponent_card_counts': <String, int>{
+                'East': 8,
+                'South': 8,
+                'West': 8,
+              },
+              'cumulative_scores': <String, int>{
+                'North': 0,
+                'East': 0,
+                'South': 0,
+                'West': 0,
+              },
+            });
+          }
+          return _jsonResponse(<String, dynamic>{'error': 'not_found'}, 404);
+        });
+
+        final apiClient = TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        );
+        final wsClient = MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('REST fallback in test'),
+        );
+        final controller = MatchController(
+          apiClient: apiClient,
+          wsClient: wsClient,
+        );
+        addTearDown(controller.dispose);
+
+        // Create private room with 1/4 players -> startCurrentRoom must reject (< 4).
+        final created = await controller.createOnlineRoom(
+          visibility: 'private',
+          playerName: 'Host',
+        );
+        expect(created, isNotNull);
+        expect(controller.currentRoom?.playerCount, 1);
+
+        final startedEarly = await controller.startCurrentRoom();
+        expect(startedEarly, isFalse);
+        expect(startCalled, isFalse);
+        expect(controller.errorMessage, contains('4 players'));
+
+        // Leave room
+        await controller.leaveCurrentRoom();
+        expect(controller.currentRoom, isNull);
+
+        // Refresh public rooms (4/4 full) -> client-side > 4 guard blocks join.
+        final publicList = await controller.refreshPublicRooms();
+        expect(publicList, hasLength(1));
+        final joinedFull = await controller.joinPrivateRoom(
+          code: 'FULL04',
+          playerName: 'Guest',
+        );
+        expect(joinedFull, isNull);
+        expect(controller.errorMessage, contains('full'));
+
+        // Server-side 409 full room error surfaces cleanly.
+        final serverFull = await controller.joinPrivateRoom(
+          code: 'OVER4',
+          playerName: 'Guest',
+        );
+        expect(serverFull, isNull);
+        expect(controller.errorMessage, 'room is full (4/4)');
+
+        // Matchmake public & refreshCurrentRoom transitions to match when matchId is set.
+        final matched = await controller.matchmakePublic(playerName: 'Host');
+        expect(matched?.isPublic, isTrue);
+        final refreshed = await controller.refreshCurrentRoom();
+        expect(refreshed?.matchId, 'match-online-1');
+        expect(controller.matchState?.matchId, 'match-online-1');
+      },
+    );
+  });
 }

@@ -82,6 +82,8 @@ class MatchController extends ChangeNotifier {
   List<PlayerStatsModel> _playerStats = const <PlayerStatsModel>[];
   List<MatchSummaryModel> _matchHistory = const <MatchSummaryModel>[];
   MatchDetailModel? _selectedMatchDetail;
+  RoomModel? _currentRoom;
+  List<RoomModel> _publicRooms = const <RoomModel>[];
 
   List<BotEventModel> _recentBotEvents = const <BotEventModel>[];
   List<TrickCardModel> _lastCompletedTrick = const <TrickCardModel>[];
@@ -103,6 +105,8 @@ class MatchController extends ChangeNotifier {
   List<PlayerStatsModel> get playerStats => _playerStats;
   List<MatchSummaryModel> get matchHistory => _matchHistory;
   MatchDetailModel? get selectedMatchDetail => _selectedMatchDetail;
+  RoomModel? get currentRoom => _currentRoom;
+  List<RoomModel> get publicRooms => _publicRooms;
 
   List<BotEventModel> get recentBotEvents => _recentBotEvents;
   List<TrickCardModel> get lastCompletedTrick => _lastCompletedTrick;
@@ -235,22 +239,7 @@ class MatchController extends ChangeNotifier {
     _notifySafely();
 
     try {
-      await _wsClient.disconnect(emitDisconnected: false);
-      if (_disposed) {
-        return false;
-      }
-
-      _resetMatchTracking();
-      final state = await _apiClient.getMatchState(matchId);
-      if (_disposed) {
-        return false;
-      }
-
-      _applyMatchState(state);
-      _notifySafely();
-
-      await _connectWsBestEffort(matchId);
-      return true;
+      return await _attachToMatchInternal(matchId);
     } on ApiException catch (e) {
       if (!_disposed) {
         _errorMessage = e.displayMessage;
@@ -266,6 +255,25 @@ class MatchController extends ChangeNotifier {
       _endBusy();
       _notifySafely();
     }
+  }
+
+  Future<bool> _attachToMatchInternal(String matchId) async {
+    await _wsClient.disconnect(emitDisconnected: false);
+    if (_disposed) {
+      return false;
+    }
+
+    _resetMatchTracking();
+    final state = await _apiClient.getMatchState(matchId);
+    if (_disposed) {
+      return false;
+    }
+
+    _applyMatchState(state);
+    _notifySafely();
+
+    await _connectWsBestEffort(matchId);
+    return true;
   }
 
   /// Attempts to (re)connect the WebSocket for the active match.
@@ -291,9 +299,327 @@ class MatchController extends ChangeNotifier {
     }
     _wsConnected = false;
     _matchState = null;
+    _currentRoom = null;
     _resetMatchTracking();
     _errorMessage = null;
     _notifySafely();
+  }
+
+  /// Creates an online multiplayer room (`visibility`: `'public'` or `'private'`).
+  Future<RoomModel?> createOnlineRoom({
+    required String visibility,
+    String? playerId,
+    required String playerName,
+    String mode = 'standard_24',
+  }) async {
+    if (_disposed || _actionInFlight) {
+      return null;
+    }
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final room = await _apiClient.createRoom(
+        visibility: visibility,
+        playerId: playerId ?? defaultPlayerId,
+        playerName: playerName,
+        mode: mode,
+      );
+      if (_disposed) {
+        return null;
+      }
+      _currentRoom = room;
+      if (room.hasMatchStarted) {
+        await _attachToMatchInternal(room.matchId!);
+      }
+      return room;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Searches for or creates an open public room via matchmaking.
+  Future<RoomModel?> matchmakePublic({
+    String? playerId,
+    required String playerName,
+    String mode = 'standard_24',
+  }) async {
+    if (_disposed || _actionInFlight) {
+      return null;
+    }
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final room = await _apiClient.matchmakePublicRoom(
+        playerId: playerId ?? defaultPlayerId,
+        playerName: playerName,
+        mode: mode,
+      );
+      if (_disposed) {
+        return null;
+      }
+      _currentRoom = room;
+      if (room.hasMatchStarted) {
+        await _attachToMatchInternal(room.matchId!);
+      }
+      return room;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Refreshes the list of open public rooms.
+  Future<List<RoomModel>> refreshPublicRooms() async {
+    if (_disposed) {
+      return const <RoomModel>[];
+    }
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final rooms = List<RoomModel>.unmodifiable(
+        await _apiClient.listPublicRooms(),
+      );
+      if (_disposed) {
+        return const <RoomModel>[];
+      }
+      _publicRooms = rooms;
+      return rooms;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return const <RoomModel>[];
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return const <RoomModel>[];
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Joins a room by shareable [code] with explicit client & server full-room checks.
+  Future<RoomModel?> joinPrivateRoom({
+    required String code,
+    String? playerId,
+    required String playerName,
+  }) async {
+    if (_disposed || _actionInFlight) {
+      return null;
+    }
+    final trimmedCode = code.trim();
+    if (trimmedCode.isEmpty) {
+      _errorMessage = 'Please enter a room code to join.';
+      _notifySafely();
+      return null;
+    }
+
+    for (final known in _publicRooms) {
+      if (known.code.toUpperCase() == trimmedCode.toUpperCase() &&
+          known.playerCount >= 4) {
+        _errorMessage =
+            'Room is full (${known.playerCount}/4 players). Cannot join.';
+        _notifySafely();
+        return null;
+      }
+    }
+
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final room = await _apiClient.joinRoomByCode(
+        code: trimmedCode,
+        playerId: playerId ?? defaultPlayerId,
+        playerName: playerName,
+      );
+      if (_disposed) {
+        return null;
+      }
+      if (room.playerCount > 4) {
+        _errorMessage =
+            'Room is full (${room.playerCount}/4 players). Maximum is 4.';
+        return null;
+      }
+      _currentRoom = room;
+      if (room.hasMatchStarted) {
+        await _attachToMatchInternal(room.matchId!);
+      }
+      return room;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Polls the current room state and attaches to the match once `matchId` is set.
+  Future<RoomModel?> refreshCurrentRoom() async {
+    final room = _currentRoom;
+    if (_disposed || _actionInFlight || room == null) {
+      return null;
+    }
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final fresh = await _apiClient.getRoom(room.roomId);
+      if (_disposed) {
+        return null;
+      }
+      _currentRoom = fresh;
+      if (fresh.hasMatchStarted) {
+        await _attachToMatchInternal(fresh.matchId!);
+      }
+      return fresh;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return null;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Starts the current room if and only if exactly 4 players are seated.
+  Future<bool> startCurrentRoom({String? playerId}) async {
+    final room = _currentRoom;
+    if (_disposed || _actionInFlight || room == null) {
+      return false;
+    }
+    if (room.playerCount < 4) {
+      _errorMessage =
+          'Cannot start without 4 players (${room.playerCount}/4 seated).';
+      _notifySafely();
+      return false;
+    }
+    if (room.playerCount > 4) {
+      _errorMessage =
+          'Room has too many players (${room.playerCount}/4). Maximum is 4.';
+      _notifySafely();
+      return false;
+    }
+
+    _actionInFlight = true;
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      final started = await _apiClient.startRoom(
+        roomId: room.roomId,
+        playerId: playerId ?? defaultPlayerId,
+      );
+      if (_disposed) {
+        return false;
+      }
+      _currentRoom = started;
+      if (started.hasMatchStarted) {
+        await _attachToMatchInternal(started.matchId!);
+      }
+      return true;
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+      return false;
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+      return false;
+    } finally {
+      _actionInFlight = false;
+      _endBusy();
+      _notifySafely();
+    }
+  }
+
+  /// Leaves the current online room and clears room state.
+  Future<void> leaveCurrentRoom({String? playerId}) async {
+    final room = _currentRoom;
+    if (_disposed || room == null) {
+      return;
+    }
+    _beginBusy();
+    _errorMessage = null;
+    _notifySafely();
+
+    try {
+      await _apiClient.leaveRoom(
+        roomId: room.roomId,
+        playerId: playerId ?? defaultPlayerId,
+      );
+      if (!_disposed) {
+        _currentRoom = null;
+      }
+    } on ApiException catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.displayMessage;
+      }
+    } catch (e) {
+      if (!_disposed) {
+        _errorMessage = e.toString();
+      }
+    } finally {
+      _endBusy();
+      _notifySafely();
+    }
   }
 
   /// Selects a contract (`slug`, ID, or display name from `unplayed_contracts`).

@@ -37,6 +37,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	statsSvc := service.NewStatsService(deps.StatsRepo)
 	historySvc := service.NewHistoryService(deps.HistoryRepo)
 	matchSvc := service.NewMatchService(deps.StatsRepo, deps.HistoryRepo)
+	roomSvc := service.NewRoomService(matchSvc)
 
 	// Handlers
 	healthH := handler.NewHealthHandler()
@@ -44,6 +45,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	statsH := handler.NewStatsHandler(statsSvc)
 	historyH := handler.NewHistoryHandler(historySvc)
 	matchH := handler.NewMatchHandler(matchSvc)
+	roomH := handler.NewRoomHandler(roomSvc)
 	wsH := handler.NewWSHandler(matchSvc)
 
 	// Routes
@@ -59,6 +61,17 @@ func NewRouter(deps Dependencies) http.Handler {
 			m.Post("/{match_id}/contract", matchH.SelectContract)
 			m.Post("/{match_id}/play", matchH.PlayAction)
 			m.Post("/{match_id}/next-deal", matchH.NextDeal)
+		})
+
+		// Online room endpoints
+		api.Route("/rooms", func(rm chi.Router) {
+			rm.Post("/", roomH.CreateRoom)
+			rm.Post("/matchmake", roomH.MatchmakePublic)
+			rm.Get("/public", roomH.ListPublicRooms)
+			rm.Post("/join", roomH.JoinRoom)
+			rm.Get("/{room_id}", roomH.GetRoom)
+			rm.Post("/{room_id}/start", roomH.StartRoom)
+			rm.Post("/{room_id}/leave", roomH.LeaveRoom)
 		})
 
 		// Player statistics

@@ -1052,4 +1052,150 @@ void main() {
       expect(find.byKey(const Key('table_error_banner')), findsNothing);
     },
   );
+
+  testWidgets(
+    'Online Room UI: create private room, enforce < 4 start error, and join full room error',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final httpClient = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/rooms') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          return _jsonResponse(<String, dynamic>{
+            'room_id': 'room-ui-1',
+            'code': 'TAF777',
+            'visibility': body['visibility'] ?? 'private',
+            'status': 'waiting',
+            'mode': body['mode'] ?? 'standard_24',
+            'host_player_id': 'human-1',
+            'max_players': 4,
+            'players': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'player_id': 'human-1',
+                'player_name': 'Player',
+                'position': 0,
+                'is_host': true,
+              },
+            ],
+          }, 201);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/rooms/room-ui-1/leave') {
+          return _jsonResponse(<String, dynamic>{'ok': true});
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/rooms/join') {
+          return _jsonResponse(<String, dynamic>{
+            'error': 'room_full',
+            'message': 'Room is full (4/4 players)',
+          }, 409);
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+      });
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: httpClient,
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(TafaronApp(controller: controller));
+
+      expect(find.byKey(const Key('online_room_card')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('create_room_button')));
+      await tester.tap(find.byKey(const Key('create_room_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('waiting_room_card')), findsOneWidget);
+      expect(find.byKey(const Key('room_code_display')), findsOneWidget);
+      expect(find.text('TAF777'), findsOneWidget);
+      expect(find.text('1/4 Players'), findsOneWidget);
+
+      // Tapping Start Match with 1/4 players surfaces < 4 validation error.
+      await tester.ensureVisible(find.byKey(const Key('start_room_button')));
+      await tester.tap(find.byKey(const Key('start_room_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Cannot start without 4 players (1/4 seated).'),
+        findsOneWidget,
+      );
+
+      // Leave room -> back to online room setup, test joining full room.
+      await tester.ensureVisible(find.byKey(const Key('leave_room_button')));
+      await tester.tap(find.byKey(const Key('leave_room_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('online_room_card')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('join_room_code_field')));
+      await tester.enterText(
+        find.byKey(const Key('join_room_code_field')),
+        'FULL99',
+      );
+      await tester.tap(find.byKey(const Key('join_room_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Room is full (4/4 players)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ReussiteBoardView renders lanes, highlights playable slots, and triggers onSlotTap',
+    (WidgetTester tester) async {
+      String? tappedSuit;
+      int? tappedRank;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReussiteBoardView(
+                isOpened: true,
+                baseRank: 5,
+                suits: const <ReussiteSuitLaneData>[
+                  ReussiteSuitLaneData(
+                    suit: 'Trèfle',
+                    isOpen: true,
+                    lowRank: 4,
+                    highRank: 6,
+                  ),
+                  ReussiteSuitLaneData(
+                    suit: 'Cœur',
+                    isOpen: false,
+                    lowRank: 0,
+                    highRank: 0,
+                  ),
+                ],
+                finisherLabels: const <String>['North'],
+                playableShortCards: const <String>{'9♣', 'V♥'},
+                onSlotTap: (suit, rank) {
+                  tappedSuit = suit;
+                  tappedRank = rank;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Réussite Board'), findsOneWidget);
+      expect(find.text('Base: Valet (V)'), findsOneWidget);
+      expect(find.text('1. North'), findsOneWidget);
+      expect(
+        find.text('Highlighted slots match playable cards in your hand'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey<String>('empty_Trèfle_3')));
+      await tester.pump();
+      expect(tappedSuit, 'Trèfle');
+      expect(tappedRank, 3);
+    },
+  );
 }

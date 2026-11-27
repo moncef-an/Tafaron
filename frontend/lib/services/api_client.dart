@@ -313,6 +313,124 @@ class TafaronApiClient {
         .toList(growable: false);
   }
 
+  /// `POST /api/v1/rooms`
+  Future<RoomModel> createRoom({
+    required String visibility,
+    required String playerId,
+    required String playerName,
+    required String mode,
+  }) async {
+    final json = await _postJsonMap(
+      _endpoint('/rooms'),
+      body: <String, dynamic>{
+        'visibility': visibility,
+        'player_id': playerId,
+        'player_name': playerName,
+        'mode': mode,
+      },
+    );
+    return RoomModel.fromJson(json);
+  }
+
+  /// `POST /api/v1/rooms/matchmake`
+  Future<RoomModel> matchmakePublicRoom({
+    required String playerId,
+    required String playerName,
+    required String mode,
+  }) async {
+    final json = await _postJsonMap(
+      _endpoint('/rooms/matchmake'),
+      body: <String, dynamic>{
+        'player_id': playerId,
+        'player_name': playerName,
+        'mode': mode,
+      },
+    );
+    return RoomModel.fromJson(json);
+  }
+
+  /// `GET /api/v1/rooms/public`
+  Future<List<RoomModel>> listPublicRooms() async {
+    final uri = _endpoint('/rooms/public');
+    final decoded = await _sendAndDecode(
+      uri,
+      () => _httpClient.get(uri, headers: _defaultHeaders),
+    );
+    final List<dynamic> list;
+    if (decoded is List<dynamic>) {
+      list = decoded;
+    } else if (decoded is Map<String, dynamic> &&
+        decoded['rooms'] is List<dynamic>) {
+      list = decoded['rooms'] as List<dynamic>;
+    } else if (decoded == null) {
+      list = const <dynamic>[];
+    } else {
+      throw ApiException(
+        statusCode: 0,
+        error: 'invalid_response',
+        message: 'Expected JSON array or {rooms: [...]} from ${uri.path}',
+        uri: uri,
+      );
+    }
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(RoomModel.fromJson)
+        .toList(growable: false);
+  }
+
+  /// `POST /api/v1/rooms/join`
+  Future<RoomModel> joinRoomByCode({
+    required String code,
+    required String playerId,
+    required String playerName,
+  }) async {
+    final json = await _postJsonMap(
+      _endpoint('/rooms/join'),
+      body: <String, dynamic>{
+        'code': code.trim(),
+        'player_id': playerId,
+        'player_name': playerName,
+      },
+    );
+    return RoomModel.fromJson(json);
+  }
+
+  /// `GET /api/v1/rooms/{room_id}`
+  Future<RoomModel> getRoom(String roomId) async {
+    final json = await _getJsonMap(
+      _endpoint('/rooms/${Uri.encodeComponent(roomId)}'),
+    );
+    return RoomModel.fromJson(json);
+  }
+
+  /// `POST /api/v1/rooms/{room_id}/start`
+  Future<RoomModel> startRoom({
+    required String roomId,
+    required String playerId,
+  }) async {
+    final json = await _postJsonMap(
+      _endpoint('/rooms/${Uri.encodeComponent(roomId)}/start'),
+      body: <String, dynamic>{'player_id': playerId},
+    );
+    return RoomModel.fromJson(json);
+  }
+
+  /// `POST /api/v1/rooms/{room_id}/leave`
+  Future<void> leaveRoom({
+    required String roomId,
+    required String playerId,
+  }) async {
+    final uri = _endpoint('/rooms/${Uri.encodeComponent(roomId)}/leave');
+    await _sendAndDecode(
+      uri,
+      () => _httpClient.post(
+        uri,
+        headers: _jsonPostHeaders,
+        body: jsonEncode(<String, dynamic>{'player_id': playerId}),
+      ),
+    );
+  }
+
   Future<Map<String, dynamic>> _getJsonMap(Uri uri) async {
     final decoded = await _sendAndDecode(
       uri,
