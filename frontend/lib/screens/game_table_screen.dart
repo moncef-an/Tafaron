@@ -1408,96 +1408,94 @@ class _DealFinishedOverlay extends StatelessWidget {
     return ColoredBox(
       color: Colors.black.withValues(alpha: 0.65),
       child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Card(
-                key: const Key('deal_finished_overlay'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(color: palette.brassGold, width: 1.6),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Card(
+              key: const Key('deal_finished_overlay'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: palette.brassGold, width: 1.6),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Deal ${state.currentDeal} of ${state.totalDeals} Complete',
+                      style: theme.textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                    ),
+                    if (state.activeContract != null) ...[
+                      const SizedBox(height: 4),
                       Text(
-                        'Deal ${state.currentDeal} of ${state.totalDeals} Complete',
-                        style: theme.textTheme.titleLarge,
+                        state.activeContract!.name,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: palette.brassBright,
+                        ),
                         textAlign: TextAlign.center,
                       ),
-                      if (state.activeContract != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          state.activeContract!.name,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: palette.brassBright,
+                    ],
+                    const SizedBox(height: 16),
+                    const Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            'Player',
+                            style: TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          textAlign: TextAlign.center,
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            'Deal',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            'Total',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ],
-                      const SizedBox(height: 16),
-                      const Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: Text(
-                              'Player',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              'Deal',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              'Total',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ],
+                    ),
+                    const Divider(height: 16),
+                    for (var pos = 0; pos < 4; pos++)
+                      _DealScoreRow(
+                        label: pos == humanPos
+                            ? '${nameOfSeat(pos)} (You)'
+                            : nameOfSeat(pos),
+                        dealDelta: deltas[TafaronSeat.nameOf(pos)] ?? 0,
+                        cumulative: state.scoreForSeat(pos),
+                        highlight: pos == humanPos,
                       ),
-                      const Divider(height: 16),
-                      for (var pos = 0; pos < 4; pos++)
-                        _DealScoreRow(
-                          label: pos == humanPos
-                              ? '${nameOfSeat(pos)} (You)'
-                              : nameOfSeat(pos),
-                          dealDelta: deltas[TafaronSeat.nameOf(pos)] ?? 0,
-                          cumulative: state.scoreForSeat(pos),
-                          highlight: pos == humanPos,
-                        ),
-                      const SizedBox(height: 20),
-                      FilledButton.icon(
-                        key: const Key('next_deal_button'),
-                        onPressed: controller.isBusy
-                            ? null
-                            : controller.nextDeal,
-                        icon: Icon(
-                          isLastDeal
-                              ? Icons.emoji_events_rounded
-                              : Icons.arrow_forward_rounded,
-                        ),
-                        label: Text(isLastDeal ? 'Finish Match' : 'Next Deal'),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      key: const Key('next_deal_button'),
+                      onPressed: controller.isBusy ? null : controller.nextDeal,
+                      icon: Icon(
+                        isLastDeal
+                            ? Icons.emoji_events_rounded
+                            : Icons.arrow_forward_rounded,
                       ),
-                    ],
-                  ),
+                      label: Text(isLastDeal ? 'Finish Match' : 'Next Deal'),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -1592,149 +1590,149 @@ class _MatchFinishedOverlay extends StatelessWidget {
     return ColoredBox(
       color: Colors.black.withValues(alpha: 0.72),
       child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Card(
-                key: const Key('match_finished_overlay'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(color: palette.brassGold, width: 1.8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Icon(
-                        Icons.emoji_events_rounded,
-                        size: 42,
-                        color: palette.brassBright,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Card(
+              key: const Key('match_finished_overlay'),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: palette.brassGold, width: 1.8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      Icons.emoji_events_rounded,
+                      size: 42,
+                      color: palette.brassBright,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      winner != null
+                          ? '${winner.playerName} Wins!'
+                          : 'Match Complete',
+                      style: theme.textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${state.mode} · Final Standings',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    for (final entry in state.rankings)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: entry.isWinner
+                              ? palette.brassGold.withValues(alpha: 0.14)
+                              : theme.colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: entry.isWinner
+                                ? palette.brassGold
+                                : theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 14,
+                              backgroundColor: entry.isWinner
+                                  ? palette.brassGold
+                                  : theme.colorScheme.surfaceContainerHighest,
+                              child: Text(
+                                '#${entry.rank}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: entry.isWinner
+                                      ? TafaronPalette.suitObsidian
+                                      : theme.colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${entry.playerName} · ${entry.seatName}'
+                                '${entry.position == humanPos ? ' (You)' : ''}',
+                                style: TextStyle(
+                                  fontWeight:
+                                      entry.position == humanPos ||
+                                          entry.isWinner
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              entry.score > 0
+                                  ? '+${entry.score}'
+                                  : '${entry.score}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: entry.score >= 0
+                                    ? palette.positiveScore
+                                    : palette.negativeScore,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    if (onPlayAgain != null) ...[
+                      FilledButton.icon(
+                        key: const Key('play_again_button'),
+                        onPressed: controller.isBusy ? null : onPlayAgain,
+                        icon: const Icon(Icons.replay_rounded),
+                        label: const Text('Play Again'),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        winner != null
-                            ? '${winner.playerName} Wins!'
-                            : 'Match Complete',
-                        style: theme.textTheme.headlineSmall,
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${state.mode} · Final Standings',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      for (final entry in state.rankings)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: entry.isWinner
-                                ? palette.brassGold.withValues(alpha: 0.14)
-                                : theme.colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: entry.isWinner
-                                  ? palette.brassGold
-                                  : theme.colorScheme.outlineVariant,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 14,
-                                backgroundColor: entry.isWinner
-                                    ? palette.brassGold
-                                    : theme.colorScheme.surfaceContainerHighest,
-                                child: Text(
-                                  '#${entry.rank}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: entry.isWinner
-                                        ? TafaronPalette.suitObsidian
-                                        : theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  '${entry.playerName} · ${entry.seatName}'
-                                  '${entry.position == humanPos ? ' (You)' : ''}',
-                                  style: TextStyle(
-                                    fontWeight:
-                                        entry.position == humanPos ||
-                                            entry.isWinner
-                                        ? FontWeight.w800
-                                        : FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                entry.score > 0
-                                    ? '+${entry.score}'
-                                    : '${entry.score}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: entry.score >= 0
-                                      ? palette.positiveScore
-                                      : palette.negativeScore,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      if (onPlayAgain != null) ...[
-                        FilledButton.icon(
-                          key: const Key('play_again_button'),
-                          onPressed: controller.isBusy ? null : onPlayAgain,
-                          icon: const Icon(Icons.replay_rounded),
-                          label: const Text('Play Again'),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              key: const Key('match_finished_stats_button'),
-                              onPressed: onOpenStats,
-                              icon: const Icon(Icons.bar_chart_rounded),
-                              label: const Text('Stats & History'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              key: const Key('back_to_lobby_button'),
-                              onPressed: controller.leaveMatch,
-                              icon: const Icon(Icons.home_outlined),
-                              label: const Text('Back to Lobby'),
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
-                  ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('match_finished_stats_button'),
+                            onPressed: onOpenStats,
+                            icon: const Icon(Icons.bar_chart_rounded),
+                            label: const Text('Stats & History'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('back_to_lobby_button'),
+                            onPressed: controller.leaveMatch,
+                            icon: const Icon(Icons.home_outlined),
+                            label: const Text('Back to Lobby'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
