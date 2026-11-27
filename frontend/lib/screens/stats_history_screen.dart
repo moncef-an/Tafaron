@@ -26,10 +26,13 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
   }
 
   Future<void> _refreshAll() async {
-    await Future.wait(<Future<Object>>[
-      widget.controller.loadStats(),
-      widget.controller.loadHistory(),
-    ]);
+    await widget.controller.loadStats();
+    final statsErr = widget.controller.errorMessage;
+    await widget.controller.loadHistory();
+    if (statsErr != null && widget.controller.errorMessage == null) {
+      // Preserve first failure if history returned empty/success.
+      await widget.controller.loadStats();
+    }
   }
 
   Future<void> _openMatchDetail(MatchSummaryModel match) async {

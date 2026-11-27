@@ -108,9 +108,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     );
   }
 
-  Future<void> _startMatch() async {
-    final config = _currentConfig;
-    widget.onConfigChanged?.call(config);
+  MatchController? _resolveControllerForUrl() {
     var activeController = widget.controller;
     if (widget.onBaseUrlChanged != null) {
       final candidateUrl = _urlController.text.trim();
@@ -123,9 +121,19 @@ class _LobbyScreenState extends State<LobbyScreen> {
           }
         } catch (e) {
           setState(() => _healthError = 'Invalid server URL: $e');
-          return;
+          return null;
         }
       }
+    }
+    return activeController;
+  }
+
+  Future<void> _startMatch() async {
+    final config = _currentConfig;
+    widget.onConfigChanged?.call(config);
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) {
+      return;
     }
 
     await activeController.createMatch(
@@ -195,17 +203,21 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   void _openRules() {
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => RulesScreen(controller: widget.controller),
+        builder: (_) => RulesScreen(controller: activeController),
       ),
     );
   }
 
   void _openStatsHistory() {
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => StatsHistoryScreen(controller: widget.controller),
+        builder: (_) => StatsHistoryScreen(controller: activeController),
       ),
     );
   }

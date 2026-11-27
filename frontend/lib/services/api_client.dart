@@ -85,10 +85,23 @@ class TafaronApiClient {
   }
 
   /// Extracts a normalized `scheme://host[:port]` base URL from a browser [Uri].
+  ///
+  /// When running on a local loopback dev-server port (for example
+  /// `flutter run -d chrome` at `http://localhost:41995`), defaults to port
+  /// `8080` where the Go backend listens unless already on port `8080`.
   static String webOriginBaseUrl([Uri? browserUri]) {
     final uri = browserUri ?? Uri.base;
     if ((uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host.isNotEmpty) {
+      final isLoopback =
+          uri.host == 'localhost' ||
+          uri.host == '127.0.0.1' ||
+          uri.host == '::1';
+      if (isLoopback && uri.port != 8080) {
+        return normalizeBaseUrl(
+          Uri(scheme: 'http', host: uri.host, port: 8080).toString(),
+        );
+      }
       final origin = Uri(
         scheme: uri.scheme,
         host: uri.host,
@@ -371,7 +384,8 @@ class TafaronApiClient {
       throw ApiException(
         statusCode: 0,
         error: 'network_error',
-        message: e.toString(),
+        message:
+            'Cannot reach Tafaron backend at $baseUrl ($e). Ensure the Go server is running (e.g. make run or make dev).',
         uri: uri,
       );
     }
@@ -381,8 +395,18 @@ class TafaronApiClient {
     }
 
     final rawBody = _decodeBody(response);
-    if (rawBody.trim().isEmpty) {
+    final trimmedBody = rawBody.trim();
+    if (trimmedBody.isEmpty) {
       return null;
+    }
+    if (trimmedBody.startsWith('<')) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        error: 'unexpected_html',
+        message:
+            'Server at $baseUrl returned HTML instead of JSON. Check that Backend Server points to the Go API (e.g. http://localhost:8080).',
+        uri: uri,
+      );
     }
 
     try {

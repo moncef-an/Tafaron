@@ -569,6 +569,20 @@ void main() {
         expect(
           TafaronApiClient.resolveDefaultBaseUrl(
             isWeb: true,
+            webBaseUri: Uri.parse('http://localhost:41995/#/'),
+          ),
+          'http://localhost:8080',
+        );
+        expect(
+          TafaronApiClient.resolveDefaultBaseUrl(
+            isWeb: true,
+            webBaseUri: Uri.parse('http://127.0.0.1:51234/'),
+          ),
+          'http://127.0.0.1:8080',
+        );
+        expect(
+          TafaronApiClient.resolveDefaultBaseUrl(
+            isWeb: true,
             webBaseUri: Uri.parse('https://play.tafaron.example:8443/lobby'),
           ),
           'https://play.tafaron.example:8443',
@@ -826,6 +840,53 @@ void main() {
         ),
       );
     });
+
+    test('surfaces clear ApiException when server returns HTML instead of JSON', () async {
+      final mockHttp = MockClient(
+        (_) async => http.Response('<!DOCTYPE html><html></html>', 200),
+      );
+      final client = TafaronApiClient(
+        baseUrl: 'http://localhost:41995',
+        httpClient: mockHttp,
+      );
+      await expectLater(
+        client.getRules(),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.error, 'error', 'unexpected_html')
+              .having(
+                (e) => e.displayMessage,
+                'displayMessage',
+                contains('returned HTML instead of JSON'),
+              ),
+        ),
+      );
+    });
+
+    test(
+      'surfaces clear ApiException when server returns HTML instead of JSON',
+      () async {
+        final mockHttp = MockClient(
+          (_) async => http.Response('<!DOCTYPE html><html></html>', 200),
+        );
+        final client = TafaronApiClient(
+          baseUrl: 'http://localhost:41995',
+          httpClient: mockHttp,
+        );
+        await expectLater(
+          client.getRules(),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.error, 'error', 'unexpected_html')
+                .having(
+                  (e) => e.displayMessage,
+                  'displayMessage',
+                  contains('returned HTML instead of JSON'),
+                ),
+          ),
+        );
+      },
+    );
   });
 
   group('MatchWsClient & MatchController Lifecycle', () {
