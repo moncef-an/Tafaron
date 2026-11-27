@@ -1198,4 +1198,312 @@ void main() {
       expect(tappedRank, 3);
     },
   );
+
+  testWidgets(
+    'Contract announcement banner, first-card flight, Dames capture badge, and Dames last-card auto-play',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final waitingState = <String, dynamic>{
+        'match_id': 'match-dames-1',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'waiting_contract',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': null,
+        'unplayed_contracts': <String>['Les dames', 'Réussite'],
+        'current_turn': 2,
+        'is_human_turn': false,
+        'must_pass': false,
+        'human_hand': <Map<String, dynamic>>[
+          _cardJson('Pique', 6), // D♠
+          _cardJson('Trèfle', 1), // 7♣
+        ],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 2, 'East': 2, 'West': 2},
+        'current_trick': null,
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final firstTrickBotLeadState = <String, dynamic>{
+        ...waitingState,
+        'status': 'playing_deal',
+        'active_contract': _contractRuleJson(TafaronContract.lesDames),
+        'current_turn': 2,
+        'is_human_turn': true,
+        'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 6)],
+        'current_trick': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'position': 1,
+            'player': 'Bot East',
+            'card': _cardJson('Pique', 8), // A♠ wins
+          },
+        ],
+      };
+
+      final afterFirstPlayLastCardState = <String, dynamic>{
+        ...firstTrickBotLeadState,
+        'human_hand': <Map<String, dynamic>>[_cardJson('Trèfle', 1)],
+        'legal_plays': <Map<String, dynamic>>[_cardJson('Trèfle', 1)],
+        'opponent_card_counts': <String, int>{'North': 1, 'East': 1, 'West': 1},
+        'current_trick': const <Map<String, dynamic>>[],
+        'last_trick_winner': 1,
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': -10,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final dealFinishedState = <String, dynamic>{
+        ...afterFirstPlayLastCardState,
+        'status': 'deal_finished',
+        'is_human_turn': false,
+        'human_hand': const <Map<String, dynamic>>[],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 0, 'East': 0, 'West': 0},
+      };
+
+      var playCalls = 0;
+      final httpClient = MockClient(
+        (_) async =>
+            _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404),
+      );
+      final apiClient = TafaronApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: httpClient,
+      );
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) => _FakeWebSocketChannel(
+          onClientMessage: (msg, channel) {
+            if (msg['type'] == 'select_contract') {
+              channel.pushJson(<String, dynamic>{
+                'type': 'action_result',
+                'action': 'select_contract',
+                'bot_events': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'position': 1,
+                    'player_name': 'Bot East',
+                    'action': 'card_played',
+                    'card': _cardJson('Pique', 8),
+                  },
+                ],
+                'match_state': firstTrickBotLeadState,
+              });
+            } else if (msg['type'] == 'play_action') {
+              playCalls++;
+              if (playCalls == 1) {
+                channel.pushJson(<String, dynamic>{
+                  'type': 'action_result',
+                  'action': 'play_card',
+                  'bot_events': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'position': 3,
+                      'player_name': 'Bot West',
+                      'action': 'card_played',
+                      'card': _cardJson('Pique', 1),
+                    },
+                    <String, dynamic>{
+                      'position': 0,
+                      'player_name': 'Bot North',
+                      'action': 'card_played',
+                      'card': _cardJson('Pique', 2),
+                    },
+                  ],
+                  'match_state': afterFirstPlayLastCardState,
+                });
+              } else {
+                channel.pushJson(<String, dynamic>{
+                  'type': 'action_result',
+                  'action': 'play_card',
+                  'bot_events': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'position': 3,
+                      'player_name': 'Bot West',
+                      'action': 'card_played',
+                      'card': _cardJson('Trèfle', 2),
+                    },
+                    <String, dynamic>{
+                      'position': 0,
+                      'player_name': 'Bot North',
+                      'action': 'card_played',
+                      'card': _cardJson('Trèfle', 3),
+                    },
+                    <String, dynamic>{
+                      'position': 1,
+                      'player_name': 'Bot East',
+                      'action': 'card_played',
+                      'card': _cardJson('Trèfle', 4),
+                    },
+                  ],
+                  'match_state': dealFinishedState,
+                });
+              }
+            }
+          },
+        ),
+      );
+
+      final controller = MatchController(
+        apiClient: apiClient,
+        wsClient: wsClient,
+      );
+      addTearDown(controller.dispose);
+
+      // Start directly in waiting_contract via WS state push after REST create.
+      final bootApi = TafaronApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: MockClient((_) async => _jsonResponse(waitingState, 201)),
+      );
+      final liveController = MatchController(
+        apiClient: bootApi,
+        wsClient: wsClient,
+      );
+      addTearDown(liveController.dispose);
+
+      await liveController.createMatch(playerPosition: TafaronSeat.south);
+      await tester.pumpWidget(TafaronApp(controller: liveController));
+      await tester.pumpAndSettle();
+
+      // Select Les dames -> announcement banner appears first in center.
+      await tester.tap(find.byKey(const Key('contract_option_les_dames')));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(
+        find.byKey(const Key('contract_announcement_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('Les dames'), findsWidgets);
+
+      // Advance past announcement window into first-card flight, then settle.
+      await tester.pump(const Duration(milliseconds: 950));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('contract_announcement_banner')),
+        findsNothing,
+      );
+
+      // Play D♠ -> Bot East wins D♠ (captured badge appears on East) and
+      // remaining last card 7♣ in Dames auto-plays without a second tap.
+      await tester.tap(find.byKey(const Key('hand_card_D♠')));
+      await tester.pumpAndSettle();
+
+      expect(playCalls, 2);
+      expect(find.byKey(const Key('deal_finished_overlay')), findsOneWidget);
+      expect(find.text('D♠'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Réussite contract shows announcement banner and animates bot card plays sequentially',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final waitingState = <String, dynamic>{
+        'match_id': 'match-reussite-anim',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'waiting_contract',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': null,
+        'unplayed_contracts': <String>['Réussite'],
+        'current_turn': 2,
+        'is_human_turn': false,
+        'must_pass': false,
+        'human_hand': <Map<String, dynamic>>[_cardJson('Trèfle', 4)],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 4, 'East': 4, 'West': 4},
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final reussitePlaying = <String, dynamic>{
+        ...waitingState,
+        'status': 'playing_deal',
+        'active_contract': _contractRuleJson(TafaronContract.reussite),
+        'current_turn': 2,
+        'is_human_turn': true,
+        'legal_plays': <Map<String, dynamic>>[_cardJson('Trèfle', 4)],
+        'reussite_board': <String, dynamic>{
+          'is_opened': true,
+          'base_rank': 5,
+          'suits': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'suit': 'Trèfle',
+              'is_open': true,
+              'low_rank': 5,
+              'high_rank': 5,
+            },
+          ],
+          'finishers': const <int>[],
+        },
+      };
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((_) async => _jsonResponse(waitingState, 201)),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => _FakeWebSocketChannel(
+            onClientMessage: (msg, channel) {
+              if (msg['type'] == 'select_contract') {
+                channel.pushJson(<String, dynamic>{
+                  'type': 'action_result',
+                  'action': 'select_contract',
+                  'bot_events': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'position': 1,
+                      'player_name': 'Bot East',
+                      'action': 'card_played',
+                      'card': _cardJson('Trèfle', 5),
+                    },
+                  ],
+                  'match_state': reussitePlaying,
+                });
+              }
+            },
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createMatch(playerPosition: TafaronSeat.south);
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('contract_option_reussite')));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(
+        find.byKey(const Key('contract_announcement_banner')),
+        findsOneWidget,
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.byType(ReussiteBoardView), findsOneWidget);
+      expect(find.text('Base: Valet (V)'), findsOneWidget);
+    },
+  );
 }

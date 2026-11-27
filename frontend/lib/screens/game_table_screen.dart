@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,16 @@ class _FlyingCardItem {
   final CardModel card;
   final Offset start;
   final Offset end;
+}
+
+class _ContractAnnouncementInfo {
+  const _ContractAnnouncementInfo({
+    required this.contract,
+    required this.announcerSeat,
+  });
+
+  final ContractRuleModel contract;
+  final int announcerSeat;
 }
 
 /// Main emerald-felt card table screen for active Tafaron gameplay.
@@ -56,20 +67,38 @@ class _GameTableScreenState extends State<GameTableScreen>
     2: GlobalKey(),
     3: GlobalKey(),
   };
+  final Map<String, GlobalKey> _reussiteSlotKeys = <String, GlobalKey>{};
   final Map<String, GlobalKey> _handCardWrapKeys = <String, GlobalKey>{};
 
   late final AnimationController _flightController;
+  late final AnimationController _paceController;
+  late final AnimationController _announcementController;
 
   MatchStateModel? _prevObservedState;
   List<TrickCardModel> _displayedTrick = const <TrickCardModel>[];
+  ReussiteBoardModel? _displayedReussiteBoard;
+  String? _lastReussiteShortCard;
+  String? _reussiteActionLabel;
   List<_FlyingCardItem> _flyingCards = const <_FlyingCardItem>[];
   bool _isGatherFlight = false;
   int? _collectingWinnerSeat;
+  String? _collectingPenaltyBanner;
+  _ContractAnnouncementInfo? _contractAnnouncement;
   bool _isChoreographing = false;
   int _choreographyEpoch = 0;
 
+  final Map<int, List<String>> _capturedPenaltiesBySeat = <int, List<String>>{
+    0: <String>[],
+    1: <String>[],
+    2: <String>[],
+    3: <String>[],
+  };
+  String? _recordedFallbackTrickSig;
+
   CardModel? _lastTappedHumanCard;
   Offset? _lastTappedHumanCardCenter;
+
+  String? _autoPlayedDealCardKey;
 
   @override
   void initState() {
@@ -78,11 +107,25 @@ class _GameTableScreenState extends State<GameTableScreen>
       vsync: this,
       duration: const Duration(milliseconds: 280),
     );
+    _paceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
+    _announcementController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
     _prevObservedState = widget.controller.matchState;
     _displayedTrick = List<TrickCardModel>.of(
       _prevObservedState?.currentTrick ?? const <TrickCardModel>[],
     );
+    _displayedReussiteBoard = _prevObservedState?.reussiteBoard;
     widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _prevObservedState != null) {
+        _scheduleDamesAutoPlayIfNeeded(_prevObservedState!);
+      }
+    });
   }
 
   @override
@@ -91,6 +134,7 @@ class _GameTableScreenState extends State<GameTableScreen>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
+      _resetDealTracking();
       _cancelChoreography(syncToState: widget.controller.matchState);
       _prevObservedState = widget.controller.matchState;
     }
@@ -99,23 +143,71 @@ class _GameTableScreenState extends State<GameTableScreen>
   @override
   void dispose() {
     _choreographyEpoch++;
-    widget.controller.removeListener(_onControllerChanged);
     _flightController.dispose();
+    _paceController.dispose();
+    _announcementController.dispose();
+    widget.controller.removeListener(_onControllerChanged);
     super.dispose();
+  }
+
+  void _resetDealTracking() {
+    _paceController.stop();
+    _autoPlayedDealCardKey = null;
+    _recordedFallbackTrickSig = null;
+    _lastReussiteShortCard = null;
+    _reussiteActionLabel = null;
+    for (final list in _capturedPenaltiesBySeat.values) {
+      list.clear();
+    }
+  }
+
+  void _dismissAnnouncementEarly() {
+    if (_announcementController.isAnimating) {
+      _announcementController.value = 1.0;
+    }
   }
 
   void _cancelChoreography({MatchStateModel? syncToState}) {
     _choreographyEpoch++;
     _flightController.stop();
+    _paceController.stop();
+    _dismissAnnouncementEarly();
+    _contractAnnouncement = null;
     _flyingCards = const <_FlyingCardItem>[];
     _isGatherFlight = false;
     _collectingWinnerSeat = null;
+    _collectingPenaltyBanner = null;
     _isChoreographing = false;
+    _lastReussiteShortCard = null;
+    _reussiteActionLabel = null;
     _lastTappedHumanCard = null;
     _lastTappedHumanCardCenter = null;
     if (syncToState != null) {
       _displayedTrick = List<TrickCardModel>.of(syncToState.currentTrick);
+      _displayedReussiteBoard = syncToState.reussiteBoard;
     }
+  }
+
+  Future<bool> _waitPaced(int epoch, Duration duration) async {
+    if (epoch != _choreographyEpoch || !mounted) return false;
+    _paceController.duration = duration;
+    try {
+      await _paceController.forward(from: 0.0);
+    } catch (_) {
+      return false;
+    }
+    return epoch == _choreographyEpoch && mounted;
+  }
+
+  Future<void> _waitForPostFrame() {
+    final completer = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+    return completer.future;
   }
 
   void _onControllerChanged() {
@@ -123,8 +215,10 @@ class _GameTableScreenState extends State<GameTableScreen>
     final nextState = widget.controller.matchState;
     if (nextState == null) {
       setState(() {
+        _resetDealTracking();
         _cancelChoreography();
         _displayedTrick = const <TrickCardModel>[];
+        _displayedReussiteBoard = null;
         _prevObservedState = null;
       });
       return;
@@ -132,27 +226,29 @@ class _GameTableScreenState extends State<GameTableScreen>
 
     final prevState = _prevObservedState;
     if (identical(prevState, nextState)) {
+      _scheduleDamesAutoPlayIfNeeded(nextState);
       return;
     }
     _prevObservedState = nextState;
 
-    if (prevState == null ||
+    final dealOrMatchChanged =
+        prevState == null ||
         prevState.matchId != nextState.matchId ||
-        prevState.currentDeal != nextState.currentDeal ||
-        nextState.activeContract?.slug == TafaronContract.reussite.slug) {
-      setState(() {
-        _cancelChoreography(syncToState: nextState);
-      });
-      return;
+        prevState.currentDeal != nextState.currentDeal;
+
+    if (dealOrMatchChanged) {
+      _resetDealTracking();
     }
 
-    final humanPos =
-        widget.controller.humanPosition ??
-        nextState.inferredHumanPosition ??
-        prevState.inferredHumanPosition ??
-        TafaronSeat.north;
+    final contractJustStarted =
+        nextState.activeContract != null &&
+        nextState.isPlayingDeal &&
+        (dealOrMatchChanged || prevState.activeContract == null);
 
-    final humanPlayed = _resolveHumanPlayedCard(prevState, nextState);
+    final sameDeal = !dealOrMatchChanged;
+    final humanPlayed = sameDeal
+        ? _resolveHumanPlayedCard(prevState, nextState)
+        : null;
     final tappedCenter =
         (humanPlayed != null &&
             _lastTappedHumanCard != null &&
@@ -162,28 +258,57 @@ class _GameTableScreenState extends State<GameTableScreen>
     _lastTappedHumanCard = null;
     _lastTappedHumanCardCenter = null;
 
-    final botPlays = widget.controller.recentBotEvents
-        .where((e) => e.isCardPlayed && e.card != null)
+    final botEvents = widget.controller.recentBotEvents
+        .where((e) => (e.isCardPlayed && e.card != null) || e.isPass)
         .toList();
 
-    if (humanPlayed == null && botPlays.isEmpty) {
+    final isReussite =
+        nextState.activeContract?.slug == TafaronContract.reussite.slug;
+
+    // Synthesize opening cards when a state jump populates currentTrick without botEvents.
+    final synthesizedPlays =
+        (!isReussite &&
+            humanPlayed == null &&
+            botEvents.isEmpty &&
+            ((dealOrMatchChanged || prevState.currentTrick.isEmpty) &&
+                nextState.currentTrick.isNotEmpty))
+        ? List<TrickCardModel>.of(nextState.currentTrick)
+        : const <TrickCardModel>[];
+
+    if (!contractJustStarted &&
+        humanPlayed == null &&
+        botEvents.isEmpty &&
+        synthesizedPlays.isEmpty) {
       setState(() {
         _cancelChoreography(syncToState: nextState);
+        _syncFallbackLastTrickPenalties(nextState);
       });
+      _scheduleDamesAutoPlayIfNeeded(nextState);
       return;
     }
 
+    final humanPos =
+        widget.controller.humanPosition ??
+        nextState.inferredHumanPosition ??
+        prevState?.inferredHumanPosition ??
+        TafaronSeat.north;
+
     final epoch = ++_choreographyEpoch;
     _flightController.stop();
+    _paceController.stop();
+
     unawaited(
-      _runTrickChoreography(
+      _runDealChoreography(
         epoch: epoch,
-        prevState: prevState,
+        prevState: sameDeal ? prevState : null,
         nextState: nextState,
         humanPos: humanPos,
+        contractJustStarted: contractJustStarted,
+        isReussite: isReussite,
         humanPlayed: humanPlayed,
         humanStartCenter: tappedCenter,
-        botPlays: botPlays,
+        botEvents: botEvents,
+        synthesizedPlays: synthesizedPlays,
       ),
     );
   }
@@ -206,26 +331,142 @@ class _GameTableScreenState extends State<GameTableScreen>
     return null;
   }
 
-  Future<void> _runTrickChoreography({
+  List<String> _recordTrickPenalties(
+    int winnerSeat,
+    List<TrickCardModel> trick,
+    ContractRuleModel? contract,
+  ) {
+    final slug = contract?.slug;
+    final trackKingOfHearts =
+        slug == TafaronContract.roiDeCoeur.slug ||
+        slug == TafaronContract.salade.slug ||
+        slug == null;
+    final trackQueens =
+        slug == TafaronContract.lesDames.slug ||
+        slug == TafaronContract.salade.slug;
+
+    final capturedHere = <String>[];
+    final seatList = _capturedPenaltiesBySeat[winnerSeat]!;
+    for (final entry in trick) {
+      final card = entry.card;
+      final isKingOfHearts =
+          TafaronSuit.canonical(card.suit) == TafaronSuit.coeur &&
+          card.rank == TafaronRank.roi;
+      final isQueen = card.rank == TafaronRank.dame;
+
+      if ((trackKingOfHearts && isKingOfHearts) || (trackQueens && isQueen)) {
+        final label = card.effectiveShort;
+        if (!seatList.contains(label)) {
+          seatList.add(label);
+        }
+        if (!capturedHere.contains(label)) {
+          capturedHere.add(label);
+        }
+      }
+    }
+    return capturedHere;
+  }
+
+  void _syncFallbackLastTrickPenalties(MatchStateModel state) {
+    final lastTrick = widget.controller.lastCompletedTrick;
+    final winner = widget.controller.lastCompletedTrickWinner;
+    if (lastTrick.length != 4 || winner == null) {
+      return;
+    }
+    final sig =
+        '${state.currentDeal}_${winner}_${lastTrick.map((e) => e.card.effectiveShort).join(',')}';
+    if (_recordedFallbackTrickSig == sig) {
+      return;
+    }
+    _recordedFallbackTrickSig = sig;
+    _recordTrickPenalties(winner, lastTrick, state.activeContract);
+  }
+
+  Future<void> _runDealChoreography({
     required int epoch,
-    required MatchStateModel prevState,
+    required MatchStateModel? prevState,
     required MatchStateModel nextState,
     required int humanPos,
+    required bool contractJustStarted,
+    required bool isReussite,
     required CardModel? humanPlayed,
     required Offset? humanStartCenter,
-    required List<BotEventModel> botPlays,
+    required List<BotEventModel> botEvents,
+    required List<TrickCardModel> synthesizedPlays,
   }) async {
-    final workingTrick = List<TrickCardModel>.from(prevState.currentTrick);
+    final hasAnyPlay =
+        humanPlayed != null ||
+        botEvents.isNotEmpty ||
+        synthesizedPlays.isNotEmpty;
+
+    final workingTrick = List<TrickCardModel>.from(
+      prevState?.currentTrick ?? const <TrickCardModel>[],
+    );
+    var workingReussite =
+        prevState?.reussiteBoard ??
+        const ReussiteBoardModel(isOpened: false, baseRank: 0);
 
     setState(() {
-      _isChoreographing = true;
+      _isChoreographing = hasAnyPlay;
       _collectingWinnerSeat = null;
+      _collectingPenaltyBanner = null;
       _flyingCards = const <_FlyingCardItem>[];
       _isGatherFlight = false;
       _displayedTrick = List<TrickCardModel>.of(workingTrick);
+      _displayedReussiteBoard = workingReussite;
+      _reussiteActionLabel = null;
+      if (contractJustStarted && nextState.activeContract != null) {
+        _contractAnnouncement = _ContractAnnouncementInfo(
+          contract: nextState.activeContract!,
+          announcerSeat: nextState.announcer,
+        );
+      } else {
+        _contractAnnouncement = null;
+      }
     });
 
-    Future<bool> animateCardPlay(
+    if (contractJustStarted && nextState.activeContract != null) {
+      _announcementController.duration = const Duration(milliseconds: 900);
+      try {
+        await _announcementController.forward(from: 0.0);
+      } catch (_) {}
+      if (epoch != _choreographyEpoch || !mounted) return;
+      setState(() {
+        _contractAnnouncement = null;
+      });
+    }
+
+    if (!hasAnyPlay) {
+      await _waitForPostFrame();
+      if (epoch == _choreographyEpoch && mounted) {
+        setState(() {
+          _displayedTrick = List<TrickCardModel>.of(nextState.currentTrick);
+          _displayedReussiteBoard = nextState.reussiteBoard;
+          _isChoreographing = false;
+        });
+        _scheduleDamesAutoPlayIfNeeded(nextState);
+      }
+      return;
+    }
+
+    // Ensure target arena and slot RenderBoxes are laid out before flying the first card.
+    await _waitForPostFrame();
+    if (epoch != _choreographyEpoch || !mounted) return;
+
+    if (isReussite) {
+      await _animateReussiteSequence(
+        epoch: epoch,
+        nextState: nextState,
+        humanPos: humanPos,
+        humanPlayed: humanPlayed,
+        humanStartCenter: humanStartCenter,
+        botEvents: botEvents,
+        initialBoard: workingReussite,
+      );
+      return;
+    }
+
+    Future<bool> animateTrickCardPlay(
       TrickCardModel entry,
       Offset startCenter,
     ) async {
@@ -257,12 +498,23 @@ class _GameTableScreenState extends State<GameTableScreen>
 
       if (workingTrick.length == 4) {
         final winner = _computeTrickWinner(workingTrick);
+        final captured = _recordTrickPenalties(
+          winner,
+          workingTrick,
+          nextState.activeContract,
+        );
         setState(() {
           _collectingWinnerSeat = winner;
+          _collectingPenaltyBanner = captured.isNotEmpty
+              ? '${_displayNameForSeat(winner, nextState, humanPos)} takes ${captured.join(', ')}!'
+              : null;
         });
 
-        await Future<void>.delayed(const Duration(milliseconds: 480));
-        if (epoch != _choreographyEpoch || !mounted) return false;
+        final okPause = await _waitPaced(
+          epoch,
+          Duration(milliseconds: captured.isNotEmpty ? 640 : 480),
+        );
+        if (!okPause) return false;
 
         final winnerCenter =
             _centerOfKey(_seatKeys[winner]!) ??
@@ -298,6 +550,7 @@ class _GameTableScreenState extends State<GameTableScreen>
           _flyingCards = const <_FlyingCardItem>[];
           _isGatherFlight = false;
           _collectingWinnerSeat = null;
+          _collectingPenaltyBanner = null;
         });
       }
 
@@ -309,7 +562,7 @@ class _GameTableScreenState extends State<GameTableScreen>
           humanStartCenter ??
           _centerOfKey(_seatKeys[humanPos]!) ??
           _fallbackSeatCenter(humanPos, humanPos);
-      final ok = await animateCardPlay(
+      final ok = await animateTrickCardPlay(
         TrickCardModel(
           position: humanPos,
           player: TafaronSeat.nameOf(humanPos),
@@ -320,13 +573,23 @@ class _GameTableScreenState extends State<GameTableScreen>
       if (!ok) return;
     }
 
-    for (final evt in botPlays) {
-      await Future<void>.delayed(const Duration(milliseconds: 220));
-      if (epoch != _choreographyEpoch || !mounted) return;
+    final botCardEvents = botEvents
+        .where((e) => e.isCardPlayed && e.card != null)
+        .toList();
+
+    for (var i = 0; i < botCardEvents.length; i++) {
+      final evt = botCardEvents[i];
+      if (humanPlayed != null || i > 0) {
+        final okPace = await _waitPaced(
+          epoch,
+          const Duration(milliseconds: 220),
+        );
+        if (!okPace) return;
+      }
       final start =
           _centerOfKey(_seatKeys[evt.position]!) ??
           _fallbackSeatCenter(evt.position, humanPos);
-      final ok = await animateCardPlay(
+      final ok = await animateTrickCardPlay(
         TrickCardModel(
           position: evt.position,
           player: evt.playerName.isNotEmpty
@@ -339,15 +602,227 @@ class _GameTableScreenState extends State<GameTableScreen>
       if (!ok) return;
     }
 
+    for (var i = 0; i < synthesizedPlays.length; i++) {
+      final entry = synthesizedPlays[i];
+      if (i > 0) {
+        final okPace = await _waitPaced(
+          epoch,
+          const Duration(milliseconds: 220),
+        );
+        if (!okPace) return;
+      }
+      final start =
+          _centerOfKey(_seatKeys[entry.position]!) ??
+          _fallbackSeatCenter(entry.position, humanPos);
+      final ok = await animateTrickCardPlay(entry, start);
+      if (!ok) return;
+    }
+
     if (epoch == _choreographyEpoch && mounted) {
       setState(() {
         _displayedTrick = List<TrickCardModel>.of(nextState.currentTrick);
         _flyingCards = const <_FlyingCardItem>[];
         _isGatherFlight = false;
         _collectingWinnerSeat = null;
+        _collectingPenaltyBanner = null;
         _isChoreographing = false;
+        _syncFallbackLastTrickPenalties(nextState);
+      });
+      _scheduleDamesAutoPlayIfNeeded(nextState);
+    }
+  }
+
+  Future<void> _animateReussiteSequence({
+    required int epoch,
+    required MatchStateModel nextState,
+    required int humanPos,
+    required CardModel? humanPlayed,
+    required Offset? humanStartCenter,
+    required List<BotEventModel> botEvents,
+    required ReussiteBoardModel initialBoard,
+  }) async {
+    var board = initialBoard;
+
+    Future<bool> animateReussiteCard(
+      CardModel card,
+      Offset startCenter,
+      String actorLabel,
+    ) async {
+      if (epoch != _choreographyEpoch || !mounted) return false;
+      final canonicalSuit = TafaronSuit.canonical(card.suit);
+      final slotKey = _reussiteSlotKeys['${canonicalSuit}_${card.rank}'];
+      final endCenter =
+          (slotKey != null ? _centerOfKey(slotKey) : null) ??
+          _fallbackSlotCenter(humanPos, humanPos);
+
+      setState(() {
+        _isGatherFlight = false;
+        _reussiteActionLabel = actorLabel;
+        _flyingCards = <_FlyingCardItem>[
+          _FlyingCardItem(card: card, start: startCenter, end: endCenter),
+        ];
+      });
+
+      _flightController.duration = const Duration(milliseconds: 260);
+      try {
+        await _flightController.forward(from: 0.0);
+      } catch (_) {
+        return false;
+      }
+      if (epoch != _choreographyEpoch || !mounted) return false;
+
+      board = _applyCardToReussiteBoard(board, card);
+      setState(() {
+        _flyingCards = const <_FlyingCardItem>[];
+        _displayedReussiteBoard = board;
+        _lastReussiteShortCard = card.effectiveShort;
+      });
+      return true;
+    }
+
+    if (humanPlayed != null) {
+      final start =
+          humanStartCenter ??
+          _centerOfKey(_seatKeys[humanPos]!) ??
+          _fallbackSeatCenter(humanPos, humanPos);
+      final ok = await animateReussiteCard(
+        humanPlayed,
+        start,
+        'You played ${humanPlayed.effectiveShort}',
+      );
+      if (!ok) return;
+    }
+
+    for (var i = 0; i < botEvents.length; i++) {
+      final evt = botEvents[i];
+      if (humanPlayed != null || i > 0) {
+        final okPace = await _waitPaced(
+          epoch,
+          const Duration(milliseconds: 220),
+        );
+        if (!okPace) return;
+      }
+      final who = evt.playerName.isNotEmpty
+          ? evt.playerName
+          : _displayNameForSeat(evt.position, nextState, humanPos);
+      if (evt.isPass) {
+        setState(() {
+          _reussiteActionLabel = '$who passed';
+        });
+        final okPass = await _waitPaced(
+          epoch,
+          const Duration(milliseconds: 180),
+        );
+        if (!okPass) return;
+        continue;
+      }
+      if (evt.isCardPlayed && evt.card != null) {
+        final start =
+            _centerOfKey(_seatKeys[evt.position]!) ??
+            _fallbackSeatCenter(evt.position, humanPos);
+        final ok = await animateReussiteCard(
+          evt.card!,
+          start,
+          '$who played ${evt.card!.effectiveShort}',
+        );
+        if (!ok) return;
+      }
+    }
+
+    if (epoch == _choreographyEpoch && mounted) {
+      setState(() {
+        _displayedReussiteBoard = nextState.reussiteBoard;
+        _flyingCards = const <_FlyingCardItem>[];
+        _isGatherFlight = false;
+        _isChoreographing = false;
+        _reussiteActionLabel = null;
       });
     }
+  }
+
+  ReussiteBoardModel _applyCardToReussiteBoard(
+    ReussiteBoardModel board,
+    CardModel card,
+  ) {
+    final canonicalSuit = TafaronSuit.canonical(card.suit);
+    final nextOpened = board.isOpened || card.rank > 0;
+    final nextBaseRank = board.isOpened ? board.baseRank : card.rank;
+
+    final bySuit = <String, ReussiteSequenceModel>{};
+    for (final seq in board.suits) {
+      bySuit[TafaronSuit.canonical(seq.suit)] = seq;
+    }
+
+    final existing = bySuit[canonicalSuit];
+    if (existing == null || !existing.isOpen) {
+      bySuit[canonicalSuit] = ReussiteSequenceModel(
+        suit: canonicalSuit,
+        isOpen: true,
+        lowRank: card.rank,
+        highRank: card.rank,
+      );
+    } else {
+      bySuit[canonicalSuit] = ReussiteSequenceModel(
+        suit: canonicalSuit,
+        isOpen: true,
+        lowRank: math.min(existing.lowRank, card.rank),
+        highRank: math.max(existing.highRank, card.rank),
+      );
+    }
+
+    final orderedSuits = <ReussiteSequenceModel>[
+      for (final suit in TafaronSuit.orderedSuits)
+        bySuit.remove(suit) ??
+            ReussiteSequenceModel(
+              suit: suit,
+              isOpen: false,
+              lowRank: 0,
+              highRank: 0,
+            ),
+      ...bySuit.values,
+    ];
+
+    return ReussiteBoardModel(
+      isOpened: nextOpened,
+      baseRank: nextBaseRank,
+      suits: orderedSuits,
+      finishers: board.finishers,
+    );
+  }
+
+  void _scheduleDamesAutoPlayIfNeeded(MatchStateModel state) {
+    if (!mounted || _isChoreographing || _contractAnnouncement != null) {
+      return;
+    }
+    if (widget.controller.isBusy) return;
+    if (!state.isPlayingDeal || !state.isHumanTurn || state.mustPass) return;
+    if (state.activeContract?.slug != TafaronContract.lesDames.slug) return;
+    if (state.humanHand.length != 1) return;
+
+    final onlyCard = state.humanHand.single;
+    if (!state.isCardLegal(onlyCard)) return;
+
+    final playKey = '${state.currentDeal}_${onlyCard.effectiveShort}';
+    if (_autoPlayedDealCardKey == playKey) return;
+    _autoPlayedDealCardKey = playKey;
+
+    final epoch = _choreographyEpoch;
+    unawaited(
+      _waitPaced(epoch, const Duration(milliseconds: 240)).then((ok) {
+        if (!ok || !mounted) return;
+        final current = widget.controller.matchState;
+        if (current == null ||
+            _isChoreographing ||
+            widget.controller.isBusy ||
+            !current.isPlayingDeal ||
+            !current.isHumanTurn ||
+            current.activeContract?.slug != TafaronContract.lesDames.slug ||
+            current.humanHand.length != 1) {
+          return;
+        }
+        _handleHumanCardTap(current.humanHand.single);
+      }),
+    );
   }
 
   int _computeTrickWinner(List<TrickCardModel> trick) {
@@ -414,6 +889,13 @@ class _GameTableScreenState extends State<GameTableScreen>
   void _handleHumanCardTap(CardModel card) {
     if (_isChoreographing || widget.controller.isBusy) {
       return;
+    }
+    _paceController.stop();
+    if (_contractAnnouncement != null) {
+      setState(() {
+        _contractAnnouncement = null;
+      });
+      _dismissAnnouncementEarly();
     }
     final wrapKey = _handCardWrapKeys[card.effectiveShort];
     _lastTappedHumanCard = card;
@@ -489,10 +971,45 @@ class _GameTableScreenState extends State<GameTableScreen>
                         ),
                         seatBadgeKey: _seatKeys[humanPos],
                         handCardWrapKeys: _handCardWrapKeys,
+                        capturedBadges:
+                            _capturedPenaltiesBySeat[humanPos] ??
+                            const <String>[],
                         isInteractionLocked: _isChoreographing,
                         onPlayCard: _handleHumanCardTap,
                       ),
                     ],
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: _contractAnnouncement == null,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: _contractAnnouncement != null
+                            ? _ContractAnnouncementBanner(
+                                key: ValueKey<String>(
+                                  'announcement_${_contractAnnouncement!.contract.slug}_${_contractAnnouncement!.announcerSeat}',
+                                ),
+                                info: _contractAnnouncement!,
+                                announcerName: _displayNameForSeat(
+                                  _contractAnnouncement!.announcerSeat,
+                                  state,
+                                  humanPos,
+                                ),
+                                isHumanAnnouncer:
+                                    _contractAnnouncement!.announcerSeat ==
+                                    humanPos,
+                                onTap: () {
+                                  setState(() {
+                                    _contractAnnouncement = null;
+                                  });
+                                  _dismissAnnouncementEarly();
+                                },
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
                   ),
                   if (_flyingCards.isNotEmpty)
                     Positioned.fill(
@@ -644,6 +1161,7 @@ class _GameTableScreenState extends State<GameTableScreen>
           isCompact: compact,
           statusText: _statusTextForSeat(seat, state),
           lastDelta: dealDeltas?[TafaronSeat.nameOf(seat)],
+          capturedBadges: _capturedPenaltiesBySeat[seat] ?? const <String>[],
         ),
       );
     }
@@ -656,7 +1174,16 @@ class _GameTableScreenState extends State<GameTableScreen>
       nameOfSeat: (pos) => _displayNameForSeat(pos, state, humanPos),
       displayedTrick: _isChoreographing ? _displayedTrick : null,
       collectingWinnerSeat: _collectingWinnerSeat,
+      collectingPenaltyBanner: _collectingPenaltyBanner,
       slotKeys: _slotKeys,
+      reussiteSlotKeys: _reussiteSlotKeys,
+      displayedReussiteBoard: _isChoreographing
+          ? _displayedReussiteBoard
+          : null,
+      highlightedReussiteCard: _lastReussiteShortCard,
+      reussiteActionLabel: _reussiteActionLabel,
+      isInteractionLocked: _isChoreographing,
+      onPlayCard: _handleHumanCardTap,
     );
 
     if (isWide) {
@@ -1130,8 +1657,15 @@ class _CenterArena extends StatelessWidget {
     required this.isCompact,
     required this.nameOfSeat,
     required this.slotKeys,
+    required this.reussiteSlotKeys,
+    required this.isInteractionLocked,
+    required this.onPlayCard,
     this.displayedTrick,
     this.collectingWinnerSeat,
+    this.collectingPenaltyBanner,
+    this.displayedReussiteBoard,
+    this.highlightedReussiteCard,
+    this.reussiteActionLabel,
   });
 
   final MatchController controller;
@@ -1140,8 +1674,15 @@ class _CenterArena extends StatelessWidget {
   final bool isCompact;
   final String Function(int seat) nameOfSeat;
   final Map<int, GlobalKey> slotKeys;
+  final Map<String, GlobalKey> reussiteSlotKeys;
+  final bool isInteractionLocked;
+  final void Function(CardModel card) onPlayCard;
   final List<TrickCardModel>? displayedTrick;
   final int? collectingWinnerSeat;
+  final String? collectingPenaltyBanner;
+  final ReussiteBoardModel? displayedReussiteBoard;
+  final String? highlightedReussiteCard;
+  final String? reussiteActionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1168,6 +1709,12 @@ class _CenterArena extends StatelessWidget {
         state: state,
         isCompact: isCompact,
         nameOfSeat: nameOfSeat,
+        slotKeys: reussiteSlotKeys,
+        displayedBoard: displayedReussiteBoard,
+        highlightedShortCard: highlightedReussiteCard,
+        actionLabel: reussiteActionLabel,
+        isInteractionLocked: isInteractionLocked,
+        onPlayCard: onPlayCard,
       );
     } else {
       phaseChild = _TrickArena(
@@ -1180,13 +1727,17 @@ class _CenterArena extends StatelessWidget {
         slotKeys: slotKeys,
         displayedTrick: displayedTrick,
         collectingWinnerSeat: collectingWinnerSeat,
+        collectingPenaltyBanner: collectingPenaltyBanner,
       );
     }
 
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 240),
+      duration: const Duration(milliseconds: 180),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) {
+        return currentChild ?? const SizedBox.shrink();
+      },
       child: phaseChild,
     );
   }
@@ -1397,17 +1948,35 @@ class _ReussiteArena extends StatelessWidget {
     required this.state,
     required this.isCompact,
     required this.nameOfSeat,
+    required this.slotKeys,
+    required this.isInteractionLocked,
+    required this.onPlayCard,
+    this.displayedBoard,
+    this.highlightedShortCard,
+    this.actionLabel,
   });
 
   final MatchController controller;
   final MatchStateModel state;
   final bool isCompact;
   final String Function(int seat) nameOfSeat;
+  final Map<String, GlobalKey> slotKeys;
+  final bool isInteractionLocked;
+  final void Function(CardModel card) onPlayCard;
+  final ReussiteBoardModel? displayedBoard;
+  final String? highlightedShortCard;
+  final String? actionLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final board = state.reussiteBoard;
+    final palette = TafaronColors.of(context);
+    final board = displayedBoard ?? state.reussiteBoard;
+    for (final suit in TafaronSuit.orderedSuits) {
+      for (var rank = 1; rank <= 8; rank++) {
+        slotKeys.putIfAbsent('${suit}_$rank', GlobalKey.new);
+      }
+    }
     final lanes = board == null
         ? const <ReussiteSuitLaneData>[]
         : [
@@ -1423,7 +1992,8 @@ class _ReussiteArena extends StatelessWidget {
         ? const <String>[]
         : [for (final pos in board.finishers) nameOfSeat(pos)];
 
-    final playableShorts = state.isHumanTurn && !state.mustPass
+    final playableShorts =
+        state.isHumanTurn && !state.mustPass && !isInteractionLocked
         ? <String>{for (final card in state.legalPlays) card.effectiveShort}
         : const <String>{};
 
@@ -1438,15 +2008,20 @@ class _ReussiteArena extends StatelessWidget {
             suits: lanes,
             finisherLabels: finishers,
             playableShortCards: playableShorts,
+            highlightedShortCard: highlightedShortCard,
+            slotKeys: slotKeys,
             isCompact: isCompact,
             onSlotTap:
-                (state.isHumanTurn && !state.mustPass && !controller.isBusy)
+                (state.isHumanTurn &&
+                    !state.mustPass &&
+                    !controller.isBusy &&
+                    !isInteractionLocked)
                 ? (suit, rank) {
                     for (final card in state.legalPlays) {
                       if (TafaronSuit.canonical(card.suit) ==
                               TafaronSuit.canonical(suit) &&
                           card.rank == rank) {
-                        controller.playCard(card);
+                        onPlayCard(card);
                         break;
                       }
                     }
@@ -1454,7 +2029,15 @@ class _ReussiteArena extends StatelessWidget {
                 : null,
           ),
           const SizedBox(height: 10),
-          if (state.isHumanTurn && state.mustPass)
+          if (actionLabel != null)
+            Text(
+              actionLabel!,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: palette.brassBright,
+                fontWeight: FontWeight.w700,
+              ),
+            )
+          else if (state.isHumanTurn && state.mustPass && !isInteractionLocked)
             FilledButton.icon(
               key: const Key('reussite_pass_button'),
               onPressed: controller.isBusy ? null : controller.passReussite,
@@ -1487,6 +2070,7 @@ class _TrickArena extends StatelessWidget {
     required this.slotKeys,
     this.displayedTrick,
     this.collectingWinnerSeat,
+    this.collectingPenaltyBanner,
   });
 
   final MatchController controller;
@@ -1497,6 +2081,7 @@ class _TrickArena extends StatelessWidget {
   final Map<int, GlobalKey> slotKeys;
   final List<TrickCardModel>? displayedTrick;
   final int? collectingWinnerSeat;
+  final String? collectingPenaltyBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -1568,11 +2153,12 @@ class _TrickArena extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    collectingWinnerSeat != null
-                        ? 'Trick Won by ${nameOfSeat(collectingWinnerSeat!)}'
-                        : (lastWinner != null
-                              ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
-                              : 'Last Completed Trick'),
+                    collectingPenaltyBanner ??
+                        (collectingWinnerSeat != null
+                            ? 'Trick Won by ${nameOfSeat(collectingWinnerSeat!)}'
+                            : (lastWinner != null
+                                  ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
+                                  : 'Last Completed Trick')),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -1721,6 +2307,7 @@ class _HumanHandTray extends StatelessWidget {
     required this.isInteractionLocked,
     required this.onPlayCard,
     this.seatBadgeKey,
+    this.capturedBadges = const <String>[],
   });
 
   final MatchController controller;
@@ -1731,6 +2318,7 @@ class _HumanHandTray extends StatelessWidget {
   final Map<String, GlobalKey> handCardWrapKeys;
   final bool isInteractionLocked;
   final void Function(CardModel card) onPlayCard;
+  final List<String> capturedBadges;
 
   @override
   Widget build(BuildContext context) {
@@ -1786,6 +2374,7 @@ class _HumanHandTray extends StatelessWidget {
                       isCompact: true,
                       lastDelta: controller
                           .currentDealScoreDelta?[TafaronSeat.nameOf(humanPos)],
+                      capturedBadges: capturedBadges,
                     ),
                   ),
                 ],
@@ -1857,6 +2446,125 @@ class _HumanHandTray extends StatelessWidget {
         onTap: (isLegal && !controller.isBusy && !isInteractionLocked)
             ? () => onPlayCard(card)
             : null,
+      ),
+    );
+  }
+}
+
+class _ContractAnnouncementBanner extends StatelessWidget {
+  const _ContractAnnouncementBanner({
+    super.key,
+    required this.info,
+    required this.announcerName,
+    required this.isHumanAnnouncer,
+    required this.onTap,
+  });
+
+  final _ContractAnnouncementInfo info;
+  final String announcerName;
+  final bool isHumanAnnouncer;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = TafaronColors.of(context);
+    final pts = info.contract.totalDealPoints;
+    final ptsLabel = pts > 0 ? '+$pts pts' : '$pts pts';
+    final ptsColor = pts >= 0 ? palette.positiveScore : palette.negativeScore;
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.36),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Card(
+              key: const Key('contract_announcement_banner'),
+              elevation: 12,
+              margin: const EdgeInsets.symmetric(horizontal: 20),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: palette.brassGold, width: 1.8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 18,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.workspace_premium_rounded,
+                          size: 20,
+                          color: palette.brassBright,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          isHumanAnnouncer
+                              ? 'You announce'
+                              : '$announcerName announces',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: palette.brassBright,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      info.contract.name,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ptsColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: ptsColor.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Text(
+                        ptsLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: ptsColor,
+                        ),
+                      ),
+                    ),
+                    if (info.contract.description.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        info.contract.description,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
