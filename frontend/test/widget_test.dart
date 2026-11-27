@@ -780,4 +780,147 @@ void main() {
     expect(find.byKey(const Key('backend_url_field')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Error banner renders above Deal and Match Finished overlays and is dismissible', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final dealFinishedState = <String, dynamic>{
+      'match_id': 'match-err-1',
+      'mode': 'Quick (6 Deals)',
+      'category': 'offline_player',
+      'status': 'deal_finished',
+      'total_deals': 6,
+      'current_deal': 1,
+      'current_series': 1,
+      'shuffler': 0,
+      'announcer': 2,
+      'active_contract': _contractRuleJson(TafaronContract.roiDeCoeur),
+      'unplayed_contracts': <String>['Les plis'],
+      'current_turn': 2,
+      'is_human_turn': false,
+      'must_pass': false,
+      'human_hand': const <Map<String, dynamic>>[],
+      'legal_plays': null,
+      'opponent_card_counts': <String, int>{
+        'North': 0,
+        'East': 0,
+        'West': 0,
+      },
+      'cumulative_scores': <String, int>{
+        'North': 0,
+        'East': 0,
+        'South': -40,
+        'West': 0,
+      },
+    };
+
+    final matchFinishedState = <String, dynamic>{
+      ...dealFinishedState,
+      'status': 'match_finished',
+      'current_deal': 6,
+      'opponent_card_counts': const <String, int>{},
+      'rankings': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'rank': 1,
+          'position': 0,
+          'player_name': 'North',
+          'score': 40,
+          'is_winner': true,
+        },
+        <String, dynamic>{
+          'rank': 2,
+          'position': 2,
+          'player_name': 'Player',
+          'score': -40,
+          'is_winner': false,
+        },
+      ],
+      'winner': <String, dynamic>{
+        'rank': 1,
+        'position': 0,
+        'player_name': 'North',
+        'score': 40,
+        'is_winner': true,
+      },
+    };
+
+    var createCount = 0;
+    var nextDealCalls = 0;
+    final httpClient = MockClient((request) async {
+      if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+        createCount++;
+        if (createCount == 1) {
+          return _jsonResponse(dealFinishedState, 201);
+        }
+        return _jsonResponse(<String, dynamic>{
+          'error': 'rematch_failed',
+          'message': 'Play Again failed on server',
+        }, 500);
+      }
+      if (request.method == 'POST' &&
+          request.url.path == '/api/v1/matches/match-err-1/next-deal') {
+        nextDealCalls++;
+        if (nextDealCalls == 1) {
+          return _jsonResponse(<String, dynamic>{
+            'error': 'next_deal_failed',
+            'message': 'Next deal server error',
+          }, 500);
+        }
+        return _jsonResponse(matchFinishedState, 200);
+      }
+      return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+    });
+
+    final apiClient = TafaronApiClient(
+      baseUrl: 'http://localhost:8080',
+      httpClient: httpClient,
+    );
+    final wsClient = MatchWsClient(
+      baseUrl: 'http://localhost:8080',
+      channelFactory: (_) => throw StateError('Force REST fallback'),
+    );
+    final controller = MatchController(
+      apiClient: apiClient,
+      wsClient: wsClient,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.createMatch(playerPosition: TafaronSeat.south);
+    await tester.pumpWidget(
+      TafaronApp(
+        controller: controller,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Fail Next Deal while Deal Finished overlay is open.
+    expect(find.byKey(const Key('deal_finished_overlay')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('next_deal_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
+    expect(find.text('Next deal server error'), findsOneWidget);
+
+    // Dismiss button must be clickable above the Deal Finished overlay scrim.
+    await tester.tap(find.byKey(const Key('dismiss_error_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('table_error_banner')), findsNothing);
+
+    // Succeed Next Deal -> Match Finished overlay -> fail Play Again.
+    await tester.tap(find.byKey(const Key('next_deal_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('match_finished_overlay')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('play_again_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
+    expect(find.text('Play Again failed on server'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('dismiss_error_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('table_error_banner')), findsNothing);
+  });
 }

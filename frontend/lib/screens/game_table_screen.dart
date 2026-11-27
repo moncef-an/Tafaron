@@ -55,11 +55,6 @@ class GameTableScreen extends StatelessWidget {
                         onOpenRules: () => _openRules(context),
                         onRequestLeave: () => _confirmLeave(context, state),
                       ),
-                      if (error != null)
-                        _TableErrorBanner(
-                          message: error,
-                          onDismiss: controller.clearError,
-                        ),
                       if (controller.recentBotEvents.isNotEmpty)
                         _BotEventsStrip(events: controller.recentBotEvents),
                       Expanded(
@@ -101,6 +96,16 @@ class GameTableScreen extends StatelessWidget {
                       humanPos: humanPos,
                       onPlayAgain: onPlayAgain,
                       onOpenStats: () => _openStats(context),
+                    ),
+                  if (error != null)
+                    Positioned(
+                      top: 8,
+                      left: 12,
+                      right: 12,
+                      child: _TableErrorBanner(
+                        message: error,
+                        onDismiss: controller.clearError,
+                      ),
                     ),
                 ],
               ),
@@ -498,39 +503,51 @@ class _TableErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    return Material(
+      key: const Key('table_error_banner'),
       color: theme.colorScheme.errorContainer,
-      child: Row(
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: theme.colorScheme.onErrorContainer,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: theme.colorScheme.error.withValues(alpha: 0.7),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onErrorContainer,
-              ),
-            ),
-          ),
-          IconButton(
-            key: const Key('dismiss_error_button'),
-            onPressed: onDismiss,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.close_rounded,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
               size: 18,
               color: theme.colorScheme.onErrorContainer,
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+            IconButton(
+              key: const Key('dismiss_error_button'),
+              onPressed: onDismiss,
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Dismiss error',
+              icon: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: theme.colorScheme.onErrorContainer,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
