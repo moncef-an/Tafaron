@@ -44,6 +44,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	statsH := handler.NewStatsHandler(statsSvc)
 	historyH := handler.NewHistoryHandler(historySvc)
 	matchH := handler.NewMatchHandler(matchSvc)
+	wsH := handler.NewWSHandler(matchSvc)
 
 	// Routes
 	r.Route("/api/v1", func(api chi.Router) {
@@ -54,6 +55,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		api.Route("/matches", func(m chi.Router) {
 			m.Post("/", matchH.CreateMatch)
 			m.Get("/{match_id}", matchH.GetMatchState)
+			m.Get("/{match_id}/ws", wsH.ServeMatchWS)
 			m.Post("/{match_id}/contract", matchH.SelectContract)
 			m.Post("/{match_id}/play", matchH.PlayAction)
 			m.Post("/{match_id}/next-deal", matchH.NextDeal)
