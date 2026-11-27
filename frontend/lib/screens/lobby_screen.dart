@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/tafaron_models.dart';
@@ -61,9 +62,11 @@ class LobbyScreen extends StatefulWidget {
 class _LobbyScreenState extends State<LobbyScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
+  late final TextEditingController _roomCodeController;
   late int _selectedSeat;
   late String _selectedMode;
   late String _selectedDifficulty;
+  String _roomVisibility = 'private';
 
   bool _showServerSettings = false;
   bool _checkingHealth = false;
@@ -77,6 +80,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       text: widget.initialConfig.playerName,
     );
     _urlController = TextEditingController(text: widget.currentBaseUrl);
+    _roomCodeController = TextEditingController();
     _selectedSeat = widget.initialConfig.playerPosition;
     _selectedMode = widget.initialConfig.mode;
     _selectedDifficulty = widget.initialConfig.botDifficulty;
@@ -95,6 +99,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   void dispose() {
     _nameController.dispose();
     _urlController.dispose();
+    _roomCodeController.dispose();
     super.dispose();
   }
 
@@ -259,6 +264,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
                           const SizedBox(height: 14),
                         ],
                         _buildSetupCard(context, theme, palette, isBusy),
+                        const SizedBox(height: 14),
+                        _buildOnlineRoomCard(context, theme, palette, isBusy),
                         const SizedBox(height: 14),
                         _buildSecondaryActions(context, isBusy),
                         const SizedBox(height: 14),
@@ -480,6 +487,523 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   : const Icon(Icons.style_rounded),
               label: Text(isBusy ? 'Dealing Cards...' : 'Start Match'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _createOnlineRoom() async {
+    final config = _currentConfig;
+    widget.onConfigChanged?.call(config);
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) {
+      return;
+    }
+    await activeController.createOnlineRoom(
+      visibility: _roomVisibility,
+      playerName: config.playerName,
+      mode: config.mode,
+    );
+  }
+
+  Future<void> _matchmakePublic() async {
+    final config = _currentConfig;
+    widget.onConfigChanged?.call(config);
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) {
+      return;
+    }
+    await activeController.matchmakePublic(
+      playerName: config.playerName,
+      mode: config.mode,
+    );
+  }
+
+  Future<void> _refreshPublicRooms() async {
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) {
+      return;
+    }
+    await activeController.refreshPublicRooms();
+  }
+
+  Future<void> _joinRoomByCode([String? explicitCode]) async {
+    final config = _currentConfig;
+    widget.onConfigChanged?.call(config);
+    final activeController = _resolveControllerForUrl();
+    if (activeController == null) {
+      return;
+    }
+    await activeController.joinPrivateRoom(
+      code: explicitCode ?? _roomCodeController.text,
+      playerName: config.playerName,
+    );
+  }
+
+  Future<void> _copyRoomCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Room code $code copied to clipboard'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Widget _buildOnlineRoomCard(
+    BuildContext context,
+    ThemeData theme,
+    TafaronColors palette,
+    bool isBusy,
+  ) {
+    final room = widget.controller.currentRoom;
+    if (room != null) {
+      return _buildWaitingRoomCard(context, theme, palette, room, isBusy);
+    }
+
+    final publicRooms = widget.controller.publicRooms;
+
+    return Card(
+      key: const Key('online_room_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.public_rounded, color: palette.brassGold, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Online Multiplayer Room',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Play with 4 human players in a public or private room.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Room Visibility',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              key: const Key('room_visibility_selector'),
+              segments: const [
+                ButtonSegment<String>(
+                  value: 'private',
+                  icon: Icon(Icons.lock_outline_rounded, size: 16),
+                  label: Text('Private'),
+                ),
+                ButtonSegment<String>(
+                  value: 'public',
+                  icon: Icon(Icons.public_rounded, size: 16),
+                  label: Text('Public'),
+                ),
+              ],
+              selected: <String>{_roomVisibility},
+              onSelectionChanged: isBusy
+                  ? null
+                  : (selection) =>
+                        setState(() => _roomVisibility = selection.first),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  key: const Key('create_room_button'),
+                  onPressed: isBusy ? null : _createOnlineRoom,
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  label: Text(
+                    _roomVisibility == 'public'
+                        ? 'Create Public Room'
+                        : 'Create Private Room',
+                  ),
+                ),
+                if (_roomVisibility == 'public')
+                  OutlinedButton.icon(
+                    key: const Key('matchmake_public_button'),
+                    onPressed: isBusy ? null : _matchmakePublic,
+                    icon: const Icon(Icons.search_rounded),
+                    label: const Text('Find Public Match'),
+                  ),
+              ],
+            ),
+            if (_roomVisibility == 'public') ...[
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Open Public Rooms',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const Key('refresh_public_rooms_button'),
+                    onPressed: isBusy ? null : _refreshPublicRooms,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Refresh'),
+                  ),
+                ],
+              ),
+              if (publicRooms.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    'No open public rooms loaded. Tap Refresh or Find Public Match.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                for (final openRoom in publicRooms)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Room ${openRoom.code}',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '${openRoom.mode} · ${openRoom.playerCount}/${openRoom.maxPlayers} players',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.tonal(
+                          key: Key('join_public_room_${openRoom.roomId}'),
+                          onPressed: isBusy
+                              ? null
+                              : () => _joinRoomByCode(openRoom.code),
+                          child: Text(openRoom.isFull ? 'Full' : 'Join'),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+            const Divider(height: 28),
+            Text(
+              'Join Private Room by Code',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('join_room_code_field'),
+                    controller: _roomCodeController,
+                    enabled: !isBusy,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Room Code',
+                      hintText: 'e.g. TAF123',
+                      isDense: true,
+                      prefixIcon: Icon(Icons.vpn_key_outlined),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  key: const Key('join_room_button'),
+                  onPressed: isBusy ? null : () => _joinRoomByCode(),
+                  child: const Text('Join'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWaitingRoomCard(
+    BuildContext context,
+    ThemeData theme,
+    TafaronColors palette,
+    RoomModel room,
+    bool isBusy,
+  ) {
+    final canStart = room.playerCount == 4;
+
+    return Card(
+      key: const Key('waiting_room_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      room.isPublic
+                          ? Icons.public_rounded
+                          : Icons.lock_outline_rounded,
+                      color: palette.brassGold,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      room.isPublic ? 'Public Room' : 'Private Room',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ],
+                ),
+                Container(
+                  key: const Key('room_player_count_badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: canStart
+                        ? palette.positiveScore.withValues(alpha: 0.16)
+                        : palette.brassGold.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: canStart
+                          ? palette.positiveScore.withValues(alpha: 0.5)
+                          : palette.brassGold.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Text(
+                    '${room.playerCount}/${room.maxPlayers} Players',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: canStart
+                          ? palette.positiveScore
+                          : palette.brassBright,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: palette.brassGold.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Shareable Room Code',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          room.code,
+                          key: const Key('room_code_display'),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('copy_room_code_button'),
+                    onPressed: () => _copyRoomCode(room.code),
+                    tooltip: 'Copy room code',
+                    icon: const Icon(Icons.copy_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '4-Seat Roster',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (var seat = 0; seat < 4; seat++)
+              _buildSeatRow(context, theme, palette, room, seat),
+            if (!canStart) ...[
+              const SizedBox(height: 10),
+              Text(
+                room.playerCount < 4
+                    ? 'Waiting for ${4 - room.playerCount} more player(s). Cannot start without 4 players.'
+                    : 'Room exceeds 4 players.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  key: const Key('start_room_button'),
+                  onPressed: isBusy
+                      ? null
+                      : () => widget.controller.startCurrentRoom(),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Start Match'),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('refresh_room_button'),
+                  onPressed: isBusy
+                      ? null
+                      : () => widget.controller.refreshCurrentRoom(),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Refresh'),
+                ),
+                TextButton.icon(
+                  key: const Key('leave_room_button'),
+                  onPressed: isBusy
+                      ? null
+                      : () => widget.controller.leaveCurrentRoom(),
+                  icon: const Icon(Icons.exit_to_app_rounded),
+                  label: const Text('Leave'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSeatRow(
+    BuildContext context,
+    ThemeData theme,
+    TafaronColors palette,
+    RoomModel room,
+    int seatIndex,
+  ) {
+    RoomPlayerModel? occupant;
+    for (final p in room.players) {
+      if (p.position == seatIndex) {
+        occupant = p;
+        break;
+      }
+    }
+    if (occupant == null && seatIndex < room.players.length) {
+      final candidate = room.players[seatIndex];
+      if (!TafaronSeat.isValid(candidate.position)) {
+        occupant = candidate;
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: occupant != null
+                ? palette.brassGold.withValues(alpha: 0.45)
+                : theme.colorScheme.outlineVariant,
+          ),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 56,
+              child: Text(
+                TafaronSeat.nameOf(seatIndex),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                occupant != null
+                    ? occupant.playerName
+                    : 'Waiting for player...',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: occupant != null
+                      ? FontWeight.w700
+                      : FontWeight.w400,
+                  color: occupant != null
+                      ? theme.colorScheme.onSurface
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (occupant != null && occupant.isHost)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: palette.brassGold.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'Host',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.brassBright,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
