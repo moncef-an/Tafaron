@@ -42,6 +42,9 @@ func (t *Tracker) Reset() {
 
 // ObservePlay logs a played card and deducts suit voids when a player fails to follow suit.
 func (t *Tracker) ObservePlay(pos player.Position, c card.Card, leadSuit card.Suit, isLead bool) {
+	if !pos.IsValid() {
+		return
+	}
 	t.PlayedCards[c] = true
 	if !isLead && c.Suit != leadSuit {
 		if t.Voids[pos] == nil {
@@ -53,16 +56,23 @@ func (t *Tracker) ObservePlay(pos player.Position, c card.Card, leadSuit card.Su
 
 // SyncFromGame syncs the tracker with the visible cards in the current trick and hand.
 func (t *Tracker) SyncFromGame(g *game.Game, myPos player.Position) {
-	if g == nil {
+	if g == nil || !myPos.IsValid() {
 		return
 	}
 
 	// Record cards currently on the table in this trick
 	leadSuit := g.CurrentTrick.LeadSuit
-	for i := 0; i < g.CurrentTrick.CardsCount; i++ {
+	count := g.CurrentTrick.CardsCount
+	if count < 0 {
+		count = 0
+	}
+	if count > len(g.CurrentTrick.Cards) {
+		count = len(g.CurrentTrick.Cards)
+	}
+	for i := 0; i < count; i++ {
 		pc := g.CurrentTrick.Cards[i]
 		t.PlayedCards[pc.Card] = true
-		if i > 0 && pc.Card.Suit != leadSuit {
+		if i > 0 && pc.Card.Suit != leadSuit && pc.Position.IsValid() {
 			if t.Voids[pc.Position] == nil {
 				t.Voids[pc.Position] = make(map[card.Suit]bool, 4)
 			}
@@ -82,6 +92,15 @@ func (t *Tracker) IsVoid(pos player.Position, s card.Suit) bool {
 // SampleWorld distributes unseen cards to opponents matching all known void constraints.
 func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Rand) ([4]deck.Hand, error) {
 	var world [4]deck.Hand
+	if g == nil {
+		return world, ErrNilGame
+	}
+	if !myPos.IsValid() {
+		return world, ErrInvalidPlayer
+	}
+	if rng == nil {
+		return world, errors.New("rng cannot be nil")
+	}
 
 	// My own hand is known with certainty
 	myHand := make(deck.Hand, len(g.Players[myPos].Hand))
@@ -97,7 +116,14 @@ func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Ran
 	for c := range t.PlayedCards {
 		seen[c] = true
 	}
-	for i := 0; i < g.CurrentTrick.CardsCount; i++ {
+	trickCount := g.CurrentTrick.CardsCount
+	if trickCount < 0 {
+		trickCount = 0
+	}
+	if trickCount > len(g.CurrentTrick.Cards) {
+		trickCount = len(g.CurrentTrick.Cards)
+	}
+	for i := 0; i < trickCount; i++ {
 		seen[g.CurrentTrick.Cards[i].Card] = true
 	}
 

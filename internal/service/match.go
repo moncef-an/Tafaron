@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/moncef-an/Tafaron/internal/dto"
 	"github.com/moncef-an/Tafaron/internal/game/bot"
@@ -22,18 +23,27 @@ import (
 	"github.com/moncef-an/Tafaron/internal/stats"
 )
 
+const (
+	maxActiveSessions = 10000
+	sessionTTL        = 2 * time.Hour
+	maxPlayerNameLen  = 64
+)
+
 var (
-	ErrMatchNotFound = errors.New("active match not found")
-	ErrNotYourTurn   = errors.New("it is not your turn")
+	ErrMatchNotFound      = errors.New("active match not found")
+	ErrNotYourTurn        = errors.New("it is not your turn")
+	ErrTooManyActiveGames = errors.New("server active match capacity reached")
 )
 
 type activeSession struct {
-	match     *match.Match
-	category  stats.GameCategory
-	humanPos  player.Position
-	humanID   string
-	humanName string
-	startedAt time.Time
+	mu           sync.Mutex
+	match        *match.Match
+	category     stats.GameCategory
+	humanPos     player.Position
+	humanID      string
+	humanName    string
+	startedAt    time.Time
+	lastActivity time.Time
 }
 
 // MatchService manages match lifecycles and interactions.
@@ -56,10 +66,7 @@ func NewMatchService(statsRepo stats.Repository, historyRepo history.Repository)
 // CreateMatch creates and starts a new offline or online match.
 func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchRequest) (*dto.MatchStateResponse, error) {
 	matchID := generateUUID()
-	humanName := req.PlayerName
-	if strings.TrimSpace(humanName) == "" {
-		humanName = "Player"
-	}
+	humanName := sanitizePlayerName(req.PlayerName)
 
 	humanPos := player.Position(req.PlayerPosition)
 	if !humanPos.IsValid() {
@@ -123,13 +130,15 @@ func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchReque
 		return nil, fmt.Errorf("start match: %w", err)
 	}
 
+	now := time.Now()
 	session := &activeSession{
-		match:     m,
-		category:  category,
-		humanPos:  humanPos,
-		humanID:   "human-1",
-		humanName: humanName,
-		startedAt: time.Now(),
+		match:        m,
+		category:     category,
+		humanPos:     humanPos,
+		humanID:      "human-1",
+		humanName:    humanName,
+		startedAt:    now,
+		lastActivity: now,
 	}
 
 	// If the announcer on deal 1 is a bot, auto-select contract
@@ -145,6 +154,11 @@ func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchReque
 	}
 
 	s.mu.Lock()
+	s.evictExpiredSessionsLocked(now)
+	if len(s.sessions) >= maxActiveSessions {
+		s.mu.Unlock()
+		return nil, ErrTooManyActiveGames
+	}
 	s.sessions[matchID] = session
 	s.mu.Unlock()
 
@@ -160,6 +174,10 @@ func (s *MatchService) GetMatchState(ctx context.Context, matchID string) (*dto.
 		return nil, ErrMatchNotFound
 	}
 
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.lastActivity = time.Now()
+
 	return s.buildStateResponse(session), nil
 }
 
@@ -171,6 +189,10 @@ func (s *MatchService) SelectContract(ctx context.Context, matchID string, req d
 	if !ok {
 		return nil, ErrMatchNotFound
 	}
+
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.lastActivity = time.Now()
 
 	c, err := parseContract(req.Contract)
 	if err != nil {
@@ -210,6 +232,10 @@ func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.P
 	if !ok {
 		return nil, ErrMatchNotFound
 	}
+
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.lastActivity = time.Now()
 
 	g := session.match.CurrentGame()
 	if g == nil || g.Status != game.Playing {
@@ -282,6 +308,10 @@ func (s *MatchService) NextDeal(ctx context.Context, matchID string) (*dto.Match
 		return nil, ErrMatchNotFound
 	}
 
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.lastActivity = time.Now()
+
 	if session.match.Status() == match.MatchFinished {
 		return nil, match.ErrMatchFinished
 	}
@@ -321,11 +351,15 @@ func (s *MatchService) runBotsAndCollect(session *activeSession) ([]dto.BotEvent
 			break
 		}
 
-		currentBot := session.match.CurrentGame().Players[curr]
-		botInstance, err := bot.NewBot(bot.DifficultyPlayer)
-		if err != nil {
-			_, stepErr := session.match.StepBotTurns()
-			return events, stepErr
+		currentBot := g.Players[curr]
+		botInstance := session.match.BotAt(curr)
+		if botInstance == nil {
+			var err error
+			botInstance, err = bot.NewBot(bot.DifficultyPlayer)
+			if err != nil {
+				_, stepErr := session.match.StepBotTurns()
+				return events, stepErr
+			}
 		}
 		act, err := botInstance.SelectAction(g, curr)
 		if err != nil {
@@ -641,6 +675,41 @@ func parseCard(dtoCard dto.CardDTO) (card.Card, error) {
 	}
 
 	return card.NewCard(suit, rank), nil
+}
+
+func (s *MatchService) evictExpiredSessionsLocked(now time.Time) {
+	for id, sess := range s.sessions {
+		sess.mu.Lock()
+		expired := now.Sub(sess.lastActivity) > sessionTTL
+		sess.mu.Unlock()
+		if expired {
+			delete(s.sessions, id)
+		}
+	}
+}
+
+func sanitizePlayerName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "Player"
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range trimmed {
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+		count++
+		if count >= maxPlayerNameLen {
+			break
+		}
+	}
+	res := strings.TrimSpace(b.String())
+	if res == "" {
+		return "Player"
+	}
+	return res
 }
 
 func generateUUID() string {

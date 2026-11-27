@@ -1,8 +1,11 @@
 package deck
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
-	"math/rand"
+	"math/big"
+	mrand "math/rand"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 )
@@ -22,10 +25,22 @@ func NewDeck() Deck {
 	return Deck
 }
 
+// Shuffle performs an unbiased Fisher-Yates shuffle using crypto/rand.
 func (d Deck) Shuffle() {
-	rand.Shuffle(len(d), func(i, j int) {
+	for i := len(d) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			// Fallback to a crypto-seeded PRNG if Reader unexpectedly fails
+			var b [8]byte
+			_, _ = rand.Read(b[:])
+			r := mrand.New(mrand.NewSource(int64(binary.LittleEndian.Uint64(b[:]))))
+			j := r.Intn(i + 1)
+			d[i], d[j] = d[j], d[i]
+			continue
+		}
+		j := int(n.Int64())
 		d[i], d[j] = d[j], d[i]
-	})
+	}
 }
 
 func (d Deck) Len() int {

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -23,13 +24,22 @@ func NewMatchHandler(svc *service.MatchService) *MatchHandler {
 // CreateMatch initializes a new match.
 func (h *MatchHandler) CreateMatch(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateMatchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
 
 	state, err := h.service.CreateMatch(r.Context(), req)
 	if err != nil {
+		if errors.Is(err, service.ErrTooManyActiveGames) {
+			writeError(w, http.StatusServiceUnavailable, "server is at active match capacity")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -51,7 +61,7 @@ func (h *MatchHandler) GetMatchState(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "match not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusInternalServerError, "failed to query match state")
 		return
 	}
 
@@ -68,12 +78,21 @@ func (h *MatchHandler) SelectContract(w http.ResponseWriter, r *http.Request) {
 
 	var req dto.SelectContractRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
 
 	resp, err := h.service.SelectContract(r.Context(), matchID, req)
 	if err != nil {
+		if errors.Is(err, service.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -91,12 +110,21 @@ func (h *MatchHandler) PlayAction(w http.ResponseWriter, r *http.Request) {
 
 	var req dto.PlayActionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
 
 	resp, err := h.service.PlayAction(r.Context(), matchID, req)
 	if err != nil {
+		if errors.Is(err, service.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -114,6 +142,10 @@ func (h *MatchHandler) NextDeal(w http.ResponseWriter, r *http.Request) {
 
 	state, err := h.service.NextDeal(r.Context(), matchID)
 	if err != nil {
+		if errors.Is(err, service.ErrMatchNotFound) {
+			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

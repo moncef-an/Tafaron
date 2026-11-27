@@ -268,6 +268,16 @@ func (m *Match) CurrentGame() *game.Game {
 	return m.currentGame
 }
 
+// BotAt returns the Bot assigned to pos, or nil if the seat is human-controlled or invalid.
+func (m *Match) BotAt(pos player.Position) bot.Bot {
+	if !pos.IsValid() {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bots[pos]
+}
+
 // CurrentDealNumber returns the 1-based deal count (e.g. 1 to 24).
 func (m *Match) CurrentDealNumber() int {
 	m.mu.Lock()

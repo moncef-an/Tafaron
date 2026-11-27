@@ -2,7 +2,7 @@ package bot
 
 import (
 	"math/rand"
-	"time"
+	"sync"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
@@ -14,13 +14,14 @@ import (
 // BabyBot implements Tier 1 (Novice / Beginner).
 // Plays purely legal moves uniformly at random without anticipating consequences.
 type BabyBot struct {
+	mu  sync.Mutex
 	rng *rand.Rand
 }
 
 func newBabyBot(cfg botConfig) *BabyBot {
 	seed := cfg.seed
 	if seed == 0 {
-		seed = time.Now().UnixNano()
+		seed = cryptoSeed()
 	}
 	return &BabyBot{
 		rng: rand.New(rand.NewSource(seed)),
@@ -35,10 +36,14 @@ func (b *BabyBot) Reset() {}
 
 // SelectContract selects randomly among remaining unplayed contracts.
 func (b *BabyBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
-	if len(remaining) == 0 {
+	valid := filterValidContracts(remaining)
+	if len(valid) == 0 {
 		return 0, ErrNoRemainingContracts
 	}
-	return remaining[b.rng.Intn(len(remaining))], nil
+	b.mu.Lock()
+	idx := b.rng.Intn(len(valid))
+	b.mu.Unlock()
+	return valid[idx], nil
 }
 
 func (b *BabyBot) SelectCard(g *game.Game, pos player.Position) (card.Card, error) {
@@ -49,6 +54,9 @@ func (b *BabyBot) SelectAction(g *game.Game, pos player.Position) (BotAction, er
 	if err := validateTurn(g, pos); err != nil {
 		return BotAction{}, err
 	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
 	if g.CurrentContract == contract.Reussite {
 		return b.selectReussiteAction(g, pos)

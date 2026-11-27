@@ -1,14 +1,22 @@
 package bot
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
 	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
+)
+
+const (
+	maxBotSimulations = 1000
+	maxBotSearchDepth = 8
 )
 
 var (
@@ -101,6 +109,9 @@ func WithSeed(seed int64) Option {
 func WithSimulations(n int) Option {
 	return func(c *botConfig) {
 		if n > 0 {
+			if n > maxBotSimulations {
+				n = maxBotSimulations
+			}
 			c.numSimulations = n
 		}
 	}
@@ -110,9 +121,35 @@ func WithSimulations(n int) Option {
 func WithMaxDepth(depth int) Option {
 	return func(c *botConfig) {
 		if depth > 0 {
+			if depth > maxBotSearchDepth {
+				depth = maxBotSearchDepth
+			}
 			c.maxDepth = depth
 		}
 	}
+}
+
+// cryptoSeed returns a cryptographically random non-zero 64-bit seed.
+func cryptoSeed() int64 {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		s := int64(binary.LittleEndian.Uint64(b[:]))
+		if s != 0 {
+			return s
+		}
+	}
+	return time.Now().UnixNano()
+}
+
+// filterValidContracts returns only valid contracts from remaining.
+func filterValidContracts(remaining []contract.Contract) []contract.Contract {
+	valid := make([]contract.Contract, 0, len(remaining))
+	for _, c := range remaining {
+		if c.IsValid() {
+			valid = append(valid, c)
+		}
+	}
+	return valid
 }
 
 // NewBot constructs a bot corresponding to the specified difficulty tier.

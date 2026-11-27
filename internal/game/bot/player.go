@@ -2,7 +2,7 @@ package bot
 
 import (
 	"math/rand"
-	"time"
+	"sync"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
@@ -14,13 +14,14 @@ import (
 // PlayerBot implements Tier 2 (Intermediate / Heuristic Greedy).
 // Uses rule-based heuristics to play solid, greedy defense for every contract.
 type PlayerBot struct {
+	mu  sync.Mutex
 	rng *rand.Rand
 }
 
 func newPlayerBot(cfg botConfig) *PlayerBot {
 	seed := cfg.seed
 	if seed == 0 {
-		seed = time.Now().UnixNano()
+		seed = cryptoSeed()
 	}
 	return &PlayerBot{
 		rng: rand.New(rand.NewSource(seed)),
@@ -35,6 +36,7 @@ func (p *PlayerBot) Reset() {}
 
 // SelectContract selects a contract based on greedy heuristic hand evaluation.
 func (p *PlayerBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
+	remaining = filterValidContracts(remaining)
 	if len(remaining) == 0 {
 		return 0, ErrNoRemainingContracts
 	}
@@ -148,6 +150,9 @@ func (p *PlayerBot) SelectAction(g *game.Game, pos player.Position) (BotAction, 
 	if err := validateTurn(g, pos); err != nil {
 		return BotAction{}, err
 	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
 
 	if g.CurrentContract == contract.Reussite {
 		return p.selectReussiteAction(g, pos)
@@ -450,8 +455,15 @@ func (p *PlayerBot) selectReussiteAction(g *game.Game, pos player.Position) (Bot
 // Helpers
 
 func getWinningCardOfTrick(trick game.Trick, leadSuit card.Suit) card.Card {
+	count := trick.CardsCount
+	if count <= 0 {
+		return card.Card{}
+	}
+	if count > len(trick.Cards) {
+		count = len(trick.Cards)
+	}
 	winner := trick.Cards[0].Card
-	for i := 1; i < trick.CardsCount; i++ {
+	for i := 1; i < count; i++ {
 		c := trick.Cards[i].Card
 		if c.Suit == leadSuit && c.Rank > winner.Rank {
 			winner = c

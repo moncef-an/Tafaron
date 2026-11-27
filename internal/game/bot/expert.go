@@ -2,7 +2,7 @@ package bot
 
 import (
 	"math/rand"
-	"time"
+	"sync"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
 	"github.com/moncef-an/Tafaron/internal/game/contract"
@@ -17,6 +17,7 @@ import (
 // and executes advanced endgame tactics (leading the exit, trap setting,
 // Réussite bottlenecking, and Ace replay chaining).
 type ExpertBot struct {
+	mu             sync.Mutex
 	tracker        *Tracker
 	numSimulations int
 	maxDepth       int
@@ -26,7 +27,7 @@ type ExpertBot struct {
 func newExpertBot(cfg botConfig) *ExpertBot {
 	seed := cfg.seed
 	if seed == 0 {
-		seed = time.Now().UnixNano()
+		seed = cryptoSeed()
 	}
 	sims := cfg.numSimulations
 	if sims <= 0 {
@@ -50,6 +51,8 @@ func (e *ExpertBot) Difficulty() Difficulty {
 }
 
 func (e *ExpertBot) Reset() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.tracker.Reset()
 }
 
@@ -59,6 +62,7 @@ func (e *ExpertBot) Tracker() *Tracker {
 
 // SelectContract strategically evaluates hand composition, vulnerability, and expected scores.
 func (e *ExpertBot) SelectContract(remaining []contract.Contract, hand deck.Hand) (contract.Contract, error) {
+	remaining = filterValidContracts(remaining)
 	if len(remaining) == 0 {
 		return 0, ErrNoRemainingContracts
 	}
@@ -186,6 +190,9 @@ func (e *ExpertBot) SelectAction(g *game.Game, pos player.Position) (BotAction, 
 	if err := validateTurn(g, pos); err != nil {
 		return BotAction{}, err
 	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
 
 	// Synchronize belief state with current trick on table
 	e.tracker.SyncFromGame(g, pos)
@@ -505,6 +512,22 @@ func cloneGameWithHands(original *game.Game, hands [4]deck.Hand) *game.Game {
 		HeartsWon:         copyMap(original.DealStats.HeartsWon),
 		QueensWon:         copyMap(original.DealStats.QueensWon),
 		KingOfHeartsTaker: copyMap(original.DealStats.KingOfHeartsTaker),
+	}
+	// Deep copy PlayedContracts map
+	if original.PlayedContracts != nil {
+		cloned.PlayedContracts = make(map[player.Position]map[contract.Contract]bool, len(original.PlayedContracts))
+		for pos, cm := range original.PlayedContracts {
+			inner := make(map[contract.Contract]bool, len(cm))
+			for c, v := range cm {
+				inner[c] = v
+			}
+			cloned.PlayedContracts[pos] = inner
+		}
+	}
+	// Deep copy ReussiteBoard.Finishers slice
+	if original.ReussiteBoard.Finishers != nil {
+		cloned.ReussiteBoard.Finishers = make([]player.Position, len(original.ReussiteBoard.Finishers))
+		copy(cloned.ReussiteBoard.Finishers, original.ReussiteBoard.Finishers)
 	}
 	return &cloned
 }

@@ -17,6 +17,8 @@ type Dependencies struct {
 	HistoryRepo history.Repository
 }
 
+const maxRequestBodyBytes = 64 * 1024 // 64 KB
+
 // NewRouter constructs a Chi router configured with middlewares and Tafaron API routes.
 func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
@@ -26,6 +28,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(securityHeadersMiddleware)
+	r.Use(maxBodySizeMiddleware)
 	r.Use(corsMiddleware)
 
 	// Services
@@ -66,6 +70,26 @@ func NewRouter(deps Dependencies) http.Handler {
 	})
 
 	return r
+}
+
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func maxBodySizeMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func corsMiddleware(next http.Handler) http.Handler {
