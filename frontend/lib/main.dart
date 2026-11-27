@@ -22,11 +22,13 @@ class TafaronApp extends StatefulWidget {
     this.controller,
     this.initialBaseUrl,
     this.onCheckHealth,
+    this.controllerBuilder,
   });
 
   final MatchController? controller;
   final String? initialBaseUrl;
   final Future<HealthStatusModel> Function(String baseUrl)? onCheckHealth;
+  final MatchController Function(String baseUrl)? controllerBuilder;
 
   @override
   State<TafaronApp> createState() => _TafaronAppState();
@@ -53,7 +55,7 @@ class _TafaronAppState extends State<TafaronApp> {
       widget.initialBaseUrl ?? TafaronApiClient.resolveDefaultBaseUrl(),
     );
     if (widget.controller == null) {
-      _ownedController = _createController(_baseUrl);
+      _ownedController = _buildController(_baseUrl);
     }
   }
 
@@ -65,7 +67,7 @@ class _TafaronAppState extends State<TafaronApp> {
         _ownedController?.dispose();
         _ownedController = null;
       } else {
-        _ownedController ??= _createController(_baseUrl);
+        _ownedController ??= _buildController(_baseUrl);
       }
     }
   }
@@ -76,24 +78,29 @@ class _TafaronAppState extends State<TafaronApp> {
     super.dispose();
   }
 
-  MatchController _createController(String baseUrl) {
+  MatchController _buildController(String baseUrl) {
+    final custom = widget.controllerBuilder;
+    if (custom != null) {
+      return custom(baseUrl);
+    }
     final apiClient = TafaronApiClient(baseUrl: baseUrl);
     final wsClient = MatchWsClient(baseUrl: baseUrl);
     return MatchController(apiClient: apiClient, wsClient: wsClient);
   }
 
-  void _updateBaseUrl(String newBaseUrl) {
+  MatchController _updateBaseUrl(String newBaseUrl) {
     final normalized = TafaronApiClient.normalizeBaseUrl(newBaseUrl);
     if (normalized == _baseUrl) {
-      return;
+      return _activeController;
     }
     setState(() {
       _baseUrl = normalized;
       if (widget.controller == null) {
         _ownedController?.dispose();
-        _ownedController = _createController(normalized);
+        _ownedController = _buildController(normalized);
       }
     });
+    return _activeController;
   }
 
   void _toggleTheme() {

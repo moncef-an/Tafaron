@@ -49,7 +49,7 @@ class LobbyScreen extends StatefulWidget {
   final String currentBaseUrl;
   final MatchLaunchConfig initialConfig;
   final ValueChanged<MatchLaunchConfig>? onConfigChanged;
-  final ValueChanged<String>? onBaseUrlChanged;
+  final MatchController? Function(String baseUrl)? onBaseUrlChanged;
   final Future<HealthStatusModel> Function(String baseUrl)? onCheckHealth;
   final bool isDarkMode;
   final VoidCallback? onToggleTheme;
@@ -111,13 +111,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
   Future<void> _startMatch() async {
     final config = _currentConfig;
     widget.onConfigChanged?.call(config);
+    var activeController = widget.controller;
     if (widget.onBaseUrlChanged != null) {
       final candidateUrl = _urlController.text.trim();
       if (candidateUrl.isNotEmpty) {
         try {
           final normalized = TafaronApiClient.normalizeBaseUrl(candidateUrl);
           if (normalized != widget.currentBaseUrl) {
-            widget.onBaseUrlChanged!(normalized);
+            activeController =
+                widget.onBaseUrlChanged!(normalized) ?? activeController;
           }
         } catch (e) {
           setState(() => _healthError = 'Invalid server URL: $e');
@@ -126,7 +128,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       }
     }
 
-    await widget.controller.createMatch(
+    await activeController.createMatch(
       mode: config.mode,
       category: config.category,
       playerName: config.playerName,

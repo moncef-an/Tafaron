@@ -658,4 +658,97 @@ void main() {
     expect(find.text('Deal-by-Deal Breakdown'), findsOneWidget);
     expect(find.text('Réussite'), findsOneWidget);
   });
+
+  testWidgets('Editing backend URL and tapping Start Match once uses updated controller', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final createdUrls = <String>[];
+    final controllers = <String, MatchController>{};
+    var oldUrlCalled = false;
+    var newUrlCalled = false;
+
+    MatchController buildControllerForUrl(String baseUrl) {
+      createdUrls.add(baseUrl);
+      final httpClient = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+          if (baseUrl == 'http://localhost:8080') {
+            oldUrlCalled = true;
+          } else if (baseUrl == 'http://127.0.0.1:18089') {
+            newUrlCalled = true;
+          }
+          return _jsonResponse(<String, dynamic>{
+            'match_id': 'match-url-1',
+            'mode': 'Standard (24 Deals)',
+            'category': 'offline_player',
+            'status': 'waiting_contract',
+            'total_deals': 24,
+            'current_deal': 1,
+            'current_series': 1,
+            'shuffler': 0,
+            'announcer': 2,
+            'active_contract': null,
+            'unplayed_contracts': <String>['Roi de cœur'],
+            'current_turn': 2,
+            'is_human_turn': false,
+            'must_pass': false,
+            'human_hand': <Map<String, dynamic>>[_cardJson('Cœur', 7)],
+            'legal_plays': null,
+            'opponent_card_counts': <String, int>{
+              'North': 8,
+              'East': 8,
+              'West': 8,
+            },
+            'cumulative_scores': <String, int>{
+              'North': 0,
+              'East': 0,
+              'South': 0,
+              'West': 0,
+            },
+          }, 201);
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+      });
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(baseUrl: baseUrl, httpClient: httpClient),
+        wsClient: MatchWsClient(
+          baseUrl: baseUrl,
+          channelFactory: (_) => throw StateError('REST fallback in test'),
+        ),
+      );
+      controllers[baseUrl] = controller;
+      return controller;
+    }
+
+    await tester.pumpWidget(
+      TafaronApp(
+        initialBaseUrl: 'http://localhost:8080',
+        controllerBuilder: buildControllerForUrl,
+      ),
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('server_settings_toggle')));
+    await tester.tap(find.byKey(const Key('server_settings_toggle')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('backend_url_field')),
+      'http://127.0.0.1:18089',
+    );
+    await tester.ensureVisible(find.byKey(const Key('start_match_button')));
+    await tester.tap(find.byKey(const Key('start_match_button')));
+    await tester.pumpAndSettle();
+
+    expect(createdUrls, <String>[
+      'http://localhost:8080',
+      'http://127.0.0.1:18089',
+    ]);
+    expect(controllers['http://localhost:8080']?.isDisposed, isTrue);
+    expect(oldUrlCalled, isFalse);
+    expect(newUrlCalled, isTrue);
+    expect(find.byKey(const Key('contract_option_roi_de_coeur')), findsOneWidget);
+  });
 }
