@@ -77,7 +77,11 @@ class GameTableScreen extends StatelessWidget {
                         controller: controller,
                         state: state,
                         humanPos: humanPos,
-                        humanName: _displayNameForSeat(humanPos, state, humanPos),
+                        humanName: _displayNameForSeat(
+                          humanPos,
+                          state,
+                          humanPos,
+                        ),
                       ),
                     ],
                   ),
@@ -201,9 +205,7 @@ class GameTableScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: Center(
-              child: SingleChildScrollView(child: centerArena),
-            ),
+            child: Center(child: SingleChildScrollView(child: centerArena)),
           ),
         ],
       ),
@@ -268,7 +270,10 @@ class GameTableScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmLeave(BuildContext context, MatchStateModel state) async {
+  Future<void> _confirmLeave(
+    BuildContext context,
+    MatchStateModel state,
+  ) async {
     if (state.isMatchFinished) {
       await controller.leaveMatch();
       return;
@@ -389,11 +394,7 @@ class _TopHudBar extends StatelessWidget {
 }
 
 class _HudPill extends StatelessWidget {
-  const _HudPill({
-    required this.icon,
-    required this.label,
-    this.accentColor,
-  });
+  const _HudPill({required this.icon, required this.label, this.accentColor});
 
   final IconData icon;
   final String label;
@@ -436,10 +437,7 @@ class _HudPill extends StatelessWidget {
 }
 
 class _WsStatusChip extends StatelessWidget {
-  const _WsStatusChip({
-    required this.connected,
-    this.onReconnect,
-  });
+  const _WsStatusChip({required this.connected, this.onReconnect});
 
   final bool connected;
   final VoidCallback? onReconnect;
@@ -492,10 +490,7 @@ class _WsStatusChip extends StatelessWidget {
 }
 
 class _TableErrorBanner extends StatelessWidget {
-  const _TableErrorBanner({
-    required this.message,
-    required this.onDismiss,
-  });
+  const _TableErrorBanner({required this.message, required this.onDismiss});
 
   final String message;
   final VoidCallback onDismiss;
@@ -578,11 +573,7 @@ class _BotEventsStrip extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            Icon(
-              Icons.smart_toy_outlined,
-              size: 14,
-              color: palette.brassGold,
-            ),
+            Icon(Icons.smart_toy_outlined, size: 14, color: palette.brassGold),
             const SizedBox(width: 6),
             for (final evt in events)
               Padding(
@@ -803,7 +794,9 @@ class _ContractChoiceButton extends StatelessWidget {
     final palette = TafaronColors.of(context);
     final points = contract.totalPoints;
     final ptsLabel = points > 0 ? '+$points' : '$points';
-    final ptsColor = points >= 0 ? palette.positiveScore : palette.negativeScore;
+    final ptsColor = points >= 0
+        ? palette.positiveScore
+        : palette.negativeScore;
 
     return InkWell(
       key: Key('contract_option_${contract.slug}'),
@@ -814,9 +807,7 @@ class _ContractChoiceButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: palette.brassGold.withValues(alpha: 0.45),
-          ),
+          border: Border.all(color: palette.brassGold.withValues(alpha: 0.45)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -868,8 +859,7 @@ class _ContractChoiceButton extends StatelessWidget {
 
   String _fallbackDescription(TafaronContract c) {
     return switch (c) {
-      TafaronContract.roiDeCoeur =>
-        'Avoid the King of Hearts (-40). Cannot lead Hearts unless only Hearts.',
+      TafaronContract.roiDeCoeur => 'Avoid the King of Hearts (-40). Cannot lead Hearts unless only Hearts.',
       TafaronContract.lesPlis => 'Avoid winning tricks (-5 pts per trick).',
       TafaronContract.lesDames => 'Avoid taking Queens (-10 pts per Queen).',
       TafaronContract.lesCoeurs =>
@@ -930,7 +920,8 @@ class _ReussiteArena extends StatelessWidget {
             finisherLabels: finishers,
             playableShortCards: playableShorts,
             isCompact: isCompact,
-            onSlotTap: (state.isHumanTurn && !state.mustPass && !controller.isBusy)
+            onSlotTap:
+                (state.isHumanTurn && !state.mustPass && !controller.isBusy)
                 ? (suit, rank) {
                     for (final card in state.legalPlays) {
                       if (TafaronSuit.canonical(card.suit) ==
@@ -1243,8 +1234,8 @@ class _HumanHandTray extends StatelessWidget {
                     isHuman: true,
                     score: state.scoreForSeat(humanPos),
                     isCompact: true,
-                    lastDelta:
-                        controller.currentDealScoreDelta?[TafaronSeat.nameOf(humanPos)],
+                    lastDelta: controller
+                        .currentDealScoreDelta?[TafaronSeat.nameOf(humanPos)],
                   ),
                 ],
               ),
@@ -1405,7 +1396,9 @@ class _DealFinishedOverlay extends StatelessWidget {
                       const SizedBox(height: 20),
                       FilledButton.icon(
                         key: const Key('next_deal_button'),
-                        onPressed: controller.isBusy ? null : controller.nextDeal,
+                        onPressed: controller.isBusy
+                            ? null
+                            : controller.nextDeal,
                         icon: Icon(
                           isLastDeal
                               ? Icons.emoji_events_rounded
@@ -1446,8 +1439,8 @@ class _DealScoreRow extends StatelessWidget {
     final deltaColor = dealDelta > 0
         ? palette.positiveScore
         : dealDelta < 0
-            ? palette.negativeScore
-            : palette.neutralScore;
+        ? palette.negativeScore
+        : palette.neutralScore;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1596,7 +1589,8 @@ class _MatchFinishedOverlay extends StatelessWidget {
                                   '${entry.playerName} · ${entry.seatName}'
                                   '${entry.position == humanPos ? ' (You)' : ''}',
                                   style: TextStyle(
-                                    fontWeight: entry.position == humanPos ||
+                                    fontWeight:
+                                        entry.position == humanPos ||
                                             entry.isWinner
                                         ? FontWeight.w800
                                         : FontWeight.w500,

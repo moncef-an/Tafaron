@@ -370,10 +370,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'New Table Setup',
-              style: theme.textTheme.titleLarge,
-            ),
+            Text('New Table Setup', style: theme.textTheme.titleLarge),
             const SizedBox(height: 16),
             TextField(
               controller: _nameController,
@@ -404,7 +401,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
               selected: <int>{_selectedSeat},
               onSelectionChanged: isBusy
                   ? null
-                  : (selection) => setState(() => _selectedSeat = selection.first),
+                  : (selection) =>
+                        setState(() => _selectedSeat = selection.first),
             ),
             const SizedBox(height: 18),
             Text(
@@ -447,24 +445,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
             const SizedBox(height: 8),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment<String>(
-                  value: 'baby',
-                  label: Text('Baby'),
-                ),
-                ButtonSegment<String>(
-                  value: 'player',
-                  label: Text('Player'),
-                ),
-                ButtonSegment<String>(
-                  value: 'expert',
-                  label: Text('Expert'),
-                ),
+                ButtonSegment<String>(value: 'baby', label: Text('Baby')),
+                ButtonSegment<String>(value: 'player', label: Text('Player')),
+                ButtonSegment<String>(value: 'expert', label: Text('Expert')),
               ],
               selected: <String>{_selectedDifficulty},
               onSelectionChanged: isBusy
                   ? null
                   : (selection) =>
-                      setState(() => _selectedDifficulty = selection.first),
+                        setState(() => _selectedDifficulty = selection.first),
             ),
             const SizedBox(height: 22),
             FilledButton.icon(
@@ -523,13 +512,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
               _healthStatus?.isOk == true
                   ? Icons.cloud_done_rounded
                   : _healthError != null
-                      ? Icons.cloud_off_rounded
-                      : Icons.dns_outlined,
+                  ? Icons.cloud_off_rounded
+                  : Icons.dns_outlined,
               color: _healthStatus?.isOk == true
                   ? palette.positiveScore
                   : _healthError != null
-                      ? palette.negativeScore
-                      : theme.colorScheme.onSurfaceVariant,
+                  ? palette.negativeScore
+                  : theme.colorScheme.onSurfaceVariant,
             ),
             title: const Text('Backend Server'),
             subtitle: Text(
@@ -687,10 +676,7 @@ class _ChoiceTile extends StatelessWidget {
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({
-    required this.message,
-    required this.onDismiss,
-  });
+  const _ErrorBanner({required this.message, required this.onDismiss});
 
   final String message;
   final VoidCallback onDismiss;
@@ -703,7 +689,9 @@ class _ErrorBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.6)),
+        border: Border.all(
+          color: theme.colorScheme.error.withValues(alpha: 0.6),
+        ),
       ),
       child: Row(
         children: [

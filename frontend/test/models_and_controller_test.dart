@@ -12,11 +12,7 @@ import 'package:tafaron_app/state/match_controller.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeWebSocketSink extends Fake implements WebSocketSink {
-  _FakeWebSocketSink(
-    this._outboundController,
-    this.sentMessages, {
-    this.onAdd,
-  });
+  _FakeWebSocketSink(this._outboundController, this.sentMessages, {this.onAdd});
 
   final StreamController<dynamic> _outboundController;
   final List<Map<String, dynamic>> sentMessages;
@@ -63,10 +59,7 @@ class _FakeWebSocketSink extends Fake implements WebSocketSink {
 class _FakeWebSocketChannel extends Fake implements WebSocketChannel {
   _FakeWebSocketChannel({
     Future<void>? readyFuture,
-    void Function(
-      Map<String, dynamic> message,
-      _FakeWebSocketChannel channel,
-    )?
+    void Function(Map<String, dynamic> message, _FakeWebSocketChannel channel)?
     onClientMessage,
   }) : _readyFuture = readyFuture ?? Future<void>.value() {
     _sink = _FakeWebSocketSink(
@@ -187,11 +180,7 @@ void main() {
           _cardJson('Pique', 8),
         ],
         'legal_plays': null,
-        'opponent_card_counts': <String, int>{
-          'North': 8,
-          'East': 8,
-          'West': 8,
-        },
+        'opponent_card_counts': <String, int>{'North': 8, 'East': 8, 'West': 8},
         'current_trick': null,
         'last_trick_winner': null,
         'reussite_board': null,
@@ -261,149 +250,161 @@ void main() {
 
         expect(state.inferredHumanPosition, seat);
         expect(state.isPlayingDeal, isTrue);
-        expect(state.isCardLegal(const CardModel(suit: 'Trèfle', rank: 1)), isTrue);
-        expect(state.isCardLegal(const CardModel(suit: 'Pique', rank: 1)), isFalse);
+        expect(
+          state.isCardLegal(const CardModel(suit: 'Trèfle', rank: 1)),
+          isTrue,
+        );
+        expect(
+          state.isCardLegal(const CardModel(suit: 'Pique', rank: 1)),
+          isFalse,
+        );
       }
     });
 
-    test('parses deal_finished and match_finished states safely with null lists', () {
-      final dealFinished = MatchStateModel.fromJson(<String, dynamic>{
-        'match_id': 'm-df',
-        'mode': 'Quick (6 Deals)',
-        'category': 'offline_player',
-        'status': 'deal_finished',
-        'total_deals': 6,
-        'current_deal': 1,
-        'current_series': 1,
-        'announcer': 0,
-        'active_contract': _contractJson(TafaronContract.roiDeCoeur),
-        'unplayed_contracts': <String>['Les plis'],
-        'current_turn': 1,
-        'is_human_turn': false,
-        'must_pass': false,
-        'human_hand': const <Map<String, dynamic>>[],
-        'legal_plays': null,
-        'opponent_card_counts': <String, int>{
-          'East': 0,
-          'South': 0,
-          'West': 0,
-        },
-        'cumulative_scores': <String, int>{
-          'North': 0,
-          'East': -40,
-          'South': 0,
-          'West': 0,
-        },
-      });
-      expect(dealFinished.isDealFinished, isTrue);
-      expect(dealFinished.inferredHumanPosition, TafaronSeat.north);
-      expect(dealFinished.humanHand, isEmpty);
-      expect(dealFinished.lastDealScores, isNull);
+    test(
+      'parses deal_finished and match_finished states safely with null lists',
+      () {
+        final dealFinished = MatchStateModel.fromJson(<String, dynamic>{
+          'match_id': 'm-df',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'deal_finished',
+          'total_deals': 6,
+          'current_deal': 1,
+          'current_series': 1,
+          'announcer': 0,
+          'active_contract': _contractJson(TafaronContract.roiDeCoeur),
+          'unplayed_contracts': <String>['Les plis'],
+          'current_turn': 1,
+          'is_human_turn': false,
+          'must_pass': false,
+          'human_hand': const <Map<String, dynamic>>[],
+          'legal_plays': null,
+          'opponent_card_counts': <String, int>{
+            'East': 0,
+            'South': 0,
+            'West': 0,
+          },
+          'cumulative_scores': <String, int>{
+            'North': 0,
+            'East': -40,
+            'South': 0,
+            'West': 0,
+          },
+        });
+        expect(dealFinished.isDealFinished, isTrue);
+        expect(dealFinished.inferredHumanPosition, TafaronSeat.north);
+        expect(dealFinished.humanHand, isEmpty);
+        expect(dealFinished.lastDealScores, isNull);
 
-      final matchFinished = MatchStateModel.fromJson(<String, dynamic>{
-        'match_id': 'm-mf',
-        'mode': 'Quick (6 Deals)',
-        'category': 'offline_player',
-        'status': 'match_finished',
-        'total_deals': 6,
-        'current_deal': 6,
-        'current_series': 1,
-        'announcer': 0,
-        'unplayed_contracts': null,
-        'human_hand': null,
-        'legal_plays': null,
-        'opponent_card_counts': <String, int>{},
-        'cumulative_scores': <String, int>{
-          'North': 120,
-          'East': -80,
-          'South': 40,
-          'West': -80,
-        },
-        'rankings': <Map<String, dynamic>>[
-          <String, dynamic>{
+        final matchFinished = MatchStateModel.fromJson(<String, dynamic>{
+          'match_id': 'm-mf',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'match_finished',
+          'total_deals': 6,
+          'current_deal': 6,
+          'current_series': 1,
+          'announcer': 0,
+          'unplayed_contracts': null,
+          'human_hand': null,
+          'legal_plays': null,
+          'opponent_card_counts': <String, int>{},
+          'cumulative_scores': <String, int>{
+            'North': 120,
+            'East': -80,
+            'South': 40,
+            'West': -80,
+          },
+          'rankings': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'rank': 1,
+              'position': 0,
+              'player_name': 'Tester',
+              'score': 120,
+              'is_winner': true,
+            },
+          ],
+          'winner': <String, dynamic>{
             'rank': 1,
             'position': 0,
             'player_name': 'Tester',
             'score': 120,
             'is_winner': true,
           },
-        ],
-        'winner': <String, dynamic>{
-          'rank': 1,
-          'position': 0,
-          'player_name': 'Tester',
-          'score': 120,
-          'is_winner': true,
-        },
-      });
-      expect(matchFinished.isMatchFinished, isTrue);
-      expect(matchFinished.unplayedContracts, isEmpty);
-      expect(matchFinished.humanHand, isEmpty);
-      expect(matchFinished.legalPlays, isEmpty);
-      expect(matchFinished.inferredHumanPosition, isNull);
-      expect(matchFinished.winner?.playerName, 'Tester');
-      expect(matchFinished.rankings.single.isWinner, isTrue);
-    });
+        });
+        expect(matchFinished.isMatchFinished, isTrue);
+        expect(matchFinished.unplayedContracts, isEmpty);
+        expect(matchFinished.humanHand, isEmpty);
+        expect(matchFinished.legalPlays, isEmpty);
+        expect(matchFinished.inferredHumanPosition, isNull);
+        expect(matchFinished.winner?.playerName, 'Tester');
+        expect(matchFinished.rankings.single.isWinner, isTrue);
+      },
+    );
 
-    test('parses reussite_board including nullable finishers and must_pass', () {
-      final state = MatchStateModel.fromJson(<String, dynamic>{
-        'match_id': 'm-reussite',
-        'mode': 'Quick (6 Deals)',
-        'category': 'offline_player',
-        'status': 'playing_deal',
-        'total_deals': 6,
-        'current_deal': 2,
-        'current_series': 1,
-        'announcer': 0,
-        'active_contract': _contractJson(TafaronContract.reussite),
-        'unplayed_contracts': null,
-        'current_turn': 0,
-        'is_human_turn': true,
-        'must_pass': true,
-        'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
-        'legal_plays': null,
-        'opponent_card_counts': <String, int>{
-          'East': 4,
-          'South': 5,
-          'West': 6,
-        },
-        'reussite_board': <String, dynamic>{
-          'is_opened': true,
-          'base_rank': 5,
-          'finishers': null,
-          'suits': <Map<String, dynamic>>[
-            <String, dynamic>{
-              'suit': 'Trèfle',
-              'is_open': true,
-              'low_rank': 4,
-              'high_rank': 6,
-            },
-            <String, dynamic>{
-              'suit': 'Cœur',
-              'is_open': false,
-              'low_rank': 0,
-              'high_rank': 0,
-            },
-          ],
-        },
-        'cumulative_scores': <String, int>{
-          'North': 0,
-          'East': 0,
-          'South': 0,
-          'West': 0,
-        },
-      });
+    test(
+      'parses reussite_board including nullable finishers and must_pass',
+      () {
+        final state = MatchStateModel.fromJson(<String, dynamic>{
+          'match_id': 'm-reussite',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'playing_deal',
+          'total_deals': 6,
+          'current_deal': 2,
+          'current_series': 1,
+          'announcer': 0,
+          'active_contract': _contractJson(TafaronContract.reussite),
+          'unplayed_contracts': null,
+          'current_turn': 0,
+          'is_human_turn': true,
+          'must_pass': true,
+          'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+          'legal_plays': null,
+          'opponent_card_counts': <String, int>{
+            'East': 4,
+            'South': 5,
+            'West': 6,
+          },
+          'reussite_board': <String, dynamic>{
+            'is_opened': true,
+            'base_rank': 5,
+            'finishers': null,
+            'suits': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'suit': 'Trèfle',
+                'is_open': true,
+                'low_rank': 4,
+                'high_rank': 6,
+              },
+              <String, dynamic>{
+                'suit': 'Cœur',
+                'is_open': false,
+                'low_rank': 0,
+                'high_rank': 0,
+              },
+            ],
+          },
+          'cumulative_scores': <String, int>{
+            'North': 0,
+            'East': 0,
+            'South': 0,
+            'West': 0,
+          },
+        });
 
-      expect(state.mustPass, isTrue);
-      expect(state.legalPlays, isEmpty);
-      expect(state.reussiteBoard, isNotNull);
-      expect(state.reussiteBoard!.isOpened, isTrue);
-      expect(state.reussiteBoard!.baseRank, 5);
-      expect(state.reussiteBoard!.finishers, isEmpty);
-      expect(state.reussiteBoard!.suits, hasLength(2));
-      expect(state.reussiteBoard!.suits.first.suitSymbol, '♣');
-      expect(state.reussiteBoard!.suits[1].isOpen, isFalse);
-    });
+        expect(state.mustPass, isTrue);
+        expect(state.legalPlays, isEmpty);
+        expect(state.reussiteBoard, isNotNull);
+        expect(state.reussiteBoard!.isOpened, isTrue);
+        expect(state.reussiteBoard!.baseRank, 5);
+        expect(state.reussiteBoard!.finishers, isEmpty);
+        expect(state.reussiteBoard!.suits, hasLength(2));
+        expect(state.reussiteBoard!.suits.first.suitSymbol, '♣');
+        expect(state.reussiteBoard!.suits[1].isOpen, isFalse);
+      },
+    );
 
     test('parses RulesModel, PlayerStatsModel, MatchSummaryModel, MatchDetailModel', () {
       final rules = RulesModel.fromJson(<String, dynamic>{
@@ -432,10 +433,10 @@ void main() {
         'zero_sum_invariants': <String>['Series = 0'],
       });
       expect(rules.contracts.single.contractType, TafaronContract.reussite);
-      expect(
-        rules.contracts.single.forbiddenOpeningRanks,
-        <String>['Sept (1)', 'As (8)'],
-      );
+      expect(rules.contracts.single.forbiddenOpeningRanks, <String>[
+        'Sept (1)',
+        'As (8)',
+      ]);
 
       final stats = PlayerStatsModel.fromJson(<String, dynamic>{
         'player_id': 'human-1',
@@ -518,8 +519,14 @@ void main() {
       for (final contract in TafaronContract.values) {
         expect(ContractMapper.toSlug(contract.displayName), contract.slug);
         expect(ContractMapper.toSlug('${contract.id}'), contract.slug);
-        expect(ContractMapper.toDisplayName(contract.slug), contract.displayName);
-        expect(ContractMapper.toDisplayName('${contract.id}'), contract.displayName);
+        expect(
+          ContractMapper.toDisplayName(contract.slug),
+          contract.displayName,
+        );
+        expect(
+          ContractMapper.toDisplayName('${contract.id}'),
+          contract.displayName,
+        );
         expect(ContractMapper.fromId(contract.id), contract);
       }
 
@@ -530,115 +537,91 @@ void main() {
   });
 
   group('TafaronApiClient', () {
-    test('normalizes baseUrl across localhost, Android emulator, and web Uri.base', () {
-      expect(
-        TafaronApiClient.normalizeBaseUrl('http://localhost:8080/'),
-        'http://localhost:8080',
-      );
-      expect(
-        TafaronApiClient.normalizeBaseUrl('10.0.2.2:8080'),
-        'http://10.0.2.2:8080',
-      );
-      expect(
-        TafaronApiClient.normalizeBaseUrl('http://localhost:8080/api/v1/'),
-        'http://localhost:8080',
-      );
-      expect(
-        TafaronApiClient.resolveDefaultBaseUrl(
-          isWeb: false,
-          platform: TargetPlatform.android,
-        ),
-        'http://10.0.2.2:8080',
-      );
-      expect(
-        TafaronApiClient.resolveDefaultBaseUrl(
-          isWeb: false,
-          platform: TargetPlatform.linux,
-        ),
-        'http://localhost:8080',
-      );
-      expect(
-        TafaronApiClient.resolveDefaultBaseUrl(
-          isWeb: true,
-          webBaseUri: Uri.parse('https://play.tafaron.example:8443/lobby'),
-        ),
-        'https://play.tafaron.example:8443',
-      );
-      expect(
-        TafaronApiClient.buildWebSocketUri('https://play.tafaron.example', 'm42'),
-        Uri.parse('wss://play.tafaron.example/api/v1/matches/m42/ws'),
-      );
-    });
+    test(
+      'normalizes baseUrl across localhost, Android emulator, and web Uri.base',
+      () {
+        expect(
+          TafaronApiClient.normalizeBaseUrl('http://localhost:8080/'),
+          'http://localhost:8080',
+        );
+        expect(
+          TafaronApiClient.normalizeBaseUrl('10.0.2.2:8080'),
+          'http://10.0.2.2:8080',
+        );
+        expect(
+          TafaronApiClient.normalizeBaseUrl('http://localhost:8080/api/v1/'),
+          'http://localhost:8080',
+        );
+        expect(
+          TafaronApiClient.resolveDefaultBaseUrl(
+            isWeb: false,
+            platform: TargetPlatform.android,
+          ),
+          'http://10.0.2.2:8080',
+        );
+        expect(
+          TafaronApiClient.resolveDefaultBaseUrl(
+            isWeb: false,
+            platform: TargetPlatform.linux,
+          ),
+          'http://localhost:8080',
+        );
+        expect(
+          TafaronApiClient.resolveDefaultBaseUrl(
+            isWeb: true,
+            webBaseUri: Uri.parse('https://play.tafaron.example:8443/lobby'),
+          ),
+          'https://play.tafaron.example:8443',
+        );
+        expect(
+          TafaronApiClient.buildWebSocketUri(
+            'https://play.tafaron.example',
+            'm42',
+          ),
+          Uri.parse('wss://play.tafaron.example/api/v1/matches/m42/ws'),
+        );
+      },
+    );
 
-    test('calls all REST endpoints and normalizes contract display names', () async {
-      final requests = <http.Request>[];
-      final mockHttp = MockClient((request) async {
-        requests.add(request);
-        final path = request.url.path;
-        if (path == '/api/v1/health') {
-          return _jsonResponse(<String, dynamic>{
-            'status': 'ok',
-            'version': '1.0.0',
-          });
-        }
-        if (path == '/api/v1/rules') {
-          return _jsonResponse(<String, dynamic>{
-            'game_title': 'Tafaron',
-            'players_count': 4,
-            'deck_size': 32,
-            'cards_per_player': 8,
-            'turn_direction': 'CCW',
-            'trumps': 'None',
-            'match_progression': '24 deals',
-            'announcer_rotation': 'CCW',
-            'shuffler_determination': 'King of Hearts',
-            'contracts': const <Map<String, dynamic>>[],
-          });
-        }
-        if (path == '/api/v1/matches' && request.method == 'POST') {
-          return _jsonResponse(<String, dynamic>{
-            'match_id': 'm-rest',
-            'mode': 'Quick (6 Deals)',
-            'category': 'offline_player',
-            'status': 'waiting_contract',
-            'total_deals': 6,
-            'current_deal': 1,
-            'current_series': 1,
-            'announcer': 0,
-            'current_turn': 0,
-            'is_human_turn': false,
-            'must_pass': false,
-            'opponent_card_counts': <String, int>{
-              'East': 8,
-              'South': 8,
-              'West': 8,
-            },
-            'cumulative_scores': <String, int>{
-              'North': 0,
-              'East': 0,
-              'South': 0,
-              'West': 0,
-            },
-          }, 201);
-        }
-        if (path == '/api/v1/matches/m-rest/contract') {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          expect(body['contract'], 'roi_de_coeur');
-          return _jsonResponse(<String, dynamic>{
-            'success': true,
-            'action': 'Contract Roi de cœur selected',
-            'match_state': <String, dynamic>{
+    test(
+      'calls all REST endpoints and normalizes contract display names',
+      () async {
+        final requests = <http.Request>[];
+        final mockHttp = MockClient((request) async {
+          requests.add(request);
+          final path = request.url.path;
+          if (path == '/api/v1/health') {
+            return _jsonResponse(<String, dynamic>{
+              'status': 'ok',
+              'version': '1.0.0',
+            });
+          }
+          if (path == '/api/v1/rules') {
+            return _jsonResponse(<String, dynamic>{
+              'game_title': 'Tafaron',
+              'players_count': 4,
+              'deck_size': 32,
+              'cards_per_player': 8,
+              'turn_direction': 'CCW',
+              'trumps': 'None',
+              'match_progression': '24 deals',
+              'announcer_rotation': 'CCW',
+              'shuffler_determination': 'King of Hearts',
+              'contracts': const <Map<String, dynamic>>[],
+            });
+          }
+          if (path == '/api/v1/matches' && request.method == 'POST') {
+            return _jsonResponse(<String, dynamic>{
               'match_id': 'm-rest',
               'mode': 'Quick (6 Deals)',
               'category': 'offline_player',
-              'status': 'playing_deal',
+              'status': 'waiting_contract',
               'total_deals': 6,
               'current_deal': 1,
               'current_series': 1,
               'announcer': 0,
-              'active_contract': _contractJson(TafaronContract.roiDeCoeur),
               'current_turn': 0,
-              'is_human_turn': true,
+              'is_human_turn': false,
               'must_pass': false,
               'opponent_card_counts': <String, int>{
                 'East': 8,
@@ -651,99 +634,134 @@ void main() {
                 'South': 0,
                 'West': 0,
               },
-            },
-          });
-        }
-        if (path == '/api/v1/matches/m-rest/play') {
-          return _jsonResponse(<String, dynamic>{
-            'success': true,
-            'action': 'Passed',
-            'match_state': <String, dynamic>{
-              'match_id': 'm-rest',
-              'mode': 'Quick (6 Deals)',
-              'category': 'offline_player',
-              'status': 'playing_deal',
-              'total_deals': 6,
-              'current_deal': 1,
-              'current_series': 1,
-              'announcer': 0,
-              'current_turn': 1,
-              'is_human_turn': false,
-              'must_pass': false,
-            },
-          });
-        }
-        if (path == '/api/v1/stats/human-1') {
-          if (request.url.queryParameters['category'] == 'offline_player') {
+            }, 201);
+          }
+          if (path == '/api/v1/matches/m-rest/contract') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body['contract'], 'roi_de_coeur');
             return _jsonResponse(<String, dynamic>{
-              'player_id': 'human-1',
-              'category': 'offline_player',
-              'category_label': 'Offline Player',
-              'matches_played': 1,
-              'matches_won': 1,
-              'win_rate': 100.0,
-              'deals_played': 6,
-              'total_points': 80,
-              'best_score': 80,
-              'avg_points_per_deal': 13.3,
-              'avg_points_per_match': 80.0,
+              'success': true,
+              'action': 'Contract Roi de cœur selected',
+              'match_state': <String, dynamic>{
+                'match_id': 'm-rest',
+                'mode': 'Quick (6 Deals)',
+                'category': 'offline_player',
+                'status': 'playing_deal',
+                'total_deals': 6,
+                'current_deal': 1,
+                'current_series': 1,
+                'announcer': 0,
+                'active_contract': _contractJson(TafaronContract.roiDeCoeur),
+                'current_turn': 0,
+                'is_human_turn': true,
+                'must_pass': false,
+                'opponent_card_counts': <String, int>{
+                  'East': 8,
+                  'South': 8,
+                  'West': 8,
+                },
+                'cumulative_scores': <String, int>{
+                  'North': 0,
+                  'East': 0,
+                  'South': 0,
+                  'West': 0,
+                },
+              },
             });
           }
-          return _jsonResponse(const <dynamic>[]);
-        }
-        if (path == '/api/v1/history/players/human-1') {
-          expect(request.url.queryParameters['limit'], '10');
-          expect(request.url.queryParameters['offset'], '0');
-          return _jsonResponse(const <dynamic>[]);
-        }
-        if (path == '/api/v1/history/matches/m-rest') {
-          return _jsonResponse(<String, dynamic>{
-            'id': 'm-rest',
-            'mode': 'Quick (6 Deals)',
-            'category': 'offline_player',
-            'total_deals': 6,
-            'winner_id': 'human-1',
-            'deals': const <Map<String, dynamic>>[],
-          });
-        }
-        return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
-      });
+          if (path == '/api/v1/matches/m-rest/play') {
+            return _jsonResponse(<String, dynamic>{
+              'success': true,
+              'action': 'Passed',
+              'match_state': <String, dynamic>{
+                'match_id': 'm-rest',
+                'mode': 'Quick (6 Deals)',
+                'category': 'offline_player',
+                'status': 'playing_deal',
+                'total_deals': 6,
+                'current_deal': 1,
+                'current_series': 1,
+                'announcer': 0,
+                'current_turn': 1,
+                'is_human_turn': false,
+                'must_pass': false,
+              },
+            });
+          }
+          if (path == '/api/v1/stats/human-1') {
+            if (request.url.queryParameters['category'] == 'offline_player') {
+              return _jsonResponse(<String, dynamic>{
+                'player_id': 'human-1',
+                'category': 'offline_player',
+                'category_label': 'Offline Player',
+                'matches_played': 1,
+                'matches_won': 1,
+                'win_rate': 100.0,
+                'deals_played': 6,
+                'total_points': 80,
+                'best_score': 80,
+                'avg_points_per_deal': 13.3,
+                'avg_points_per_match': 80.0,
+              });
+            }
+            return _jsonResponse(const <dynamic>[]);
+          }
+          if (path == '/api/v1/history/players/human-1') {
+            expect(request.url.queryParameters['limit'], '10');
+            expect(request.url.queryParameters['offset'], '0');
+            return _jsonResponse(const <dynamic>[]);
+          }
+          if (path == '/api/v1/history/matches/m-rest') {
+            return _jsonResponse(<String, dynamic>{
+              'id': 'm-rest',
+              'mode': 'Quick (6 Deals)',
+              'category': 'offline_player',
+              'total_deals': 6,
+              'winner_id': 'human-1',
+              'deals': const <Map<String, dynamic>>[],
+            });
+          }
+          return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+        });
 
-      final client = TafaronApiClient(
-        baseUrl: '10.0.2.2:8080',
-        httpClient: mockHttp,
-      );
+        final client = TafaronApiClient(
+          baseUrl: '10.0.2.2:8080',
+          httpClient: mockHttp,
+        );
 
-      final health = await client.checkHealth();
-      expect(health.isOk, isTrue);
+        final health = await client.checkHealth();
+        expect(health.isOk, isTrue);
 
-      final rules = await client.getRules();
-      expect(rules.gameTitle, 'Tafaron');
+        final rules = await client.getRules();
+        expect(rules.gameTitle, 'Tafaron');
 
-      final created = await client.createMatch(
-        mode: 'quick_6',
-        playerName: 'Tester',
-        playerPosition: 0,
-      );
-      expect(created.matchId, 'm-rest');
+        final created = await client.createMatch(
+          mode: 'quick_6',
+          playerName: 'Tester',
+          playerPosition: 0,
+        );
+        expect(created.matchId, 'm-rest');
 
-      final selected = await client.selectContract('m-rest', 'Roi de cœur');
-      expect(selected.success, isTrue);
-      expect(selected.matchState.activeContract?.slug, 'roi_de_coeur');
+        final selected = await client.selectContract('m-rest', 'Roi de cœur');
+        expect(selected.success, isTrue);
+        expect(selected.matchState.activeContract?.slug, 'roi_de_coeur');
 
-      final passed = await client.passReussite('m-rest');
-      expect(passed.action, 'Passed');
+        final passed = await client.passReussite('m-rest');
+        expect(passed.action, 'Passed');
 
-      expect(await client.getAllPlayerStats(), isEmpty);
-      final singleStat = await client.getPlayerStats(category: 'offline_player');
-      expect(singleStat.matchesWon, 1);
+        expect(await client.getAllPlayerStats(), isEmpty);
+        final singleStat = await client.getPlayerStats(
+          category: 'offline_player',
+        );
+        expect(singleStat.matchesWon, 1);
 
-      expect(await client.getPlayerMatchHistory(limit: 10), isEmpty);
-      final detail = await client.getMatchHistory('m-rest');
-      expect(detail.winnerId, 'human-1');
+        expect(await client.getPlayerMatchHistory(limit: 10), isEmpty);
+        final detail = await client.getMatchHistory('m-rest');
+        expect(detail.winnerId, 'human-1');
 
-      client.close();
-    });
+        client.close();
+      },
+    );
 
     test('parses HTTP 4xx and 5xx responses into typed ApiException', () async {
       final mockHttp = MockClient((request) async {
@@ -773,7 +791,11 @@ void main() {
           isA<ApiException>()
               .having((e) => e.statusCode, 'statusCode', 404)
               .having((e) => e.isNotFound, 'isNotFound', isTrue)
-              .having((e) => e.displayMessage, 'displayMessage', 'match not found'),
+              .having(
+                (e) => e.displayMessage,
+                'displayMessage',
+                'match not found',
+              ),
         ),
       );
 
@@ -820,7 +842,10 @@ void main() {
         rankName: 'Dame',
         short: 'D♥',
       );
-      final botEastCard1 = _cardJson('Trèfle', 8); // As de Trèfle -> East wins trick 1
+      final botEastCard1 = _cardJson(
+        'Trèfle',
+        8,
+      ); // As de Trèfle -> East wins trick 1
       final botSouthCard1 = _cardJson('Trèfle', 2);
       final botWestCard1 = _cardJson('Trèfle', 3);
       final botEastLead2 = _cardJson('Cœur', 2); // East leads trick 2
@@ -879,7 +904,10 @@ void main() {
       final wsClient = MatchWsClient(
         baseUrl: 'http://localhost:8080',
         channelFactory: (uri) {
-          expect(uri.toString(), 'ws://localhost:8080/api/v1/matches/m-ws-1/ws');
+          expect(
+            uri.toString(),
+            'ws://localhost:8080/api/v1/matches/m-ws-1/ws',
+          );
           activeChannel = _FakeWebSocketChannel(
             onClientMessage: (msg, ch) {
               final type = msg['type'] as String;
@@ -898,7 +926,9 @@ void main() {
                     'current_deal': 1,
                     'current_series': 1,
                     'announcer': 0,
-                    'active_contract': _contractJson(TafaronContract.roiDeCoeur),
+                    'active_contract': _contractJson(
+                      TafaronContract.roiDeCoeur,
+                    ),
                     'unplayed_contracts': <String>['Les plis'],
                     'current_turn': 0,
                     'is_human_turn': true,
@@ -980,7 +1010,9 @@ void main() {
                       'current_deal': 1,
                       'current_series': 1,
                       'announcer': 0,
-                      'active_contract': _contractJson(TafaronContract.roiDeCoeur),
+                      'active_contract': _contractJson(
+                        TafaronContract.roiDeCoeur,
+                      ),
                       'unplayed_contracts': <String>['Les plis'],
                       'current_turn': 0,
                       'is_human_turn': true,
@@ -1033,7 +1065,9 @@ void main() {
                       'current_deal': 1,
                       'current_series': 1,
                       'announcer': 0,
-                      'active_contract': _contractJson(TafaronContract.roiDeCoeur),
+                      'active_contract': _contractJson(
+                        TafaronContract.roiDeCoeur,
+                      ),
                       'unplayed_contracts': <String>['Les plis'],
                       'current_turn': 2,
                       'is_human_turn': false,
@@ -1110,7 +1144,10 @@ void main() {
         wsClient: wsClient,
       );
 
-      expect(await controller.createMatch(mode: 'quick_6', playerPosition: 0), isTrue);
+      expect(
+        await controller.createMatch(mode: 'quick_6', playerPosition: 0),
+        isTrue,
+      );
       expect(controller.wsConnected, isTrue);
       expect(controller.humanPosition, 0);
       expect(controller.dealStartScores['South'], 0);
@@ -1131,10 +1168,7 @@ void main() {
           'current_turn': 0,
           'is_human_turn': false,
           'must_pass': false,
-          'human_hand': <Map<String, dynamic>>[
-            card1.toJson(),
-            card2.toJson(),
-          ],
+          'human_hand': <Map<String, dynamic>>[card1.toJson(), card2.toJson()],
           'opponent_card_counts': <String, int>{
             'East': 8,
             'South': 8,
@@ -1352,84 +1386,87 @@ void main() {
       controller.dispose();
     });
 
-    test('loads rules/stats/history with default human-1 and guards dispose()', () async {
-      final requestedPaths = <String>[];
-      final mockHttp = MockClient((request) async {
-        requestedPaths.add(request.url.path);
-        if (request.url.path == '/api/v1/stats/human-1') {
-          return _jsonResponse(<Map<String, dynamic>>[
-            <String, dynamic>{
-              'player_id': 'human-1',
-              'category': 'offline_player',
-              'category_label': 'Offline Player',
-              'matches_played': 2,
-              'matches_won': 1,
-              'win_rate': 50.0,
-              'deals_played': 12,
-              'total_points': 40,
-              'best_score': 80,
-              'avg_points_per_deal': 3.33,
-              'avg_points_per_match': 20.0,
-            },
-          ]);
-        }
-        if (request.url.path == '/api/v1/history/players/human-1') {
-          return _jsonResponse(const <dynamic>[]);
-        }
-        if (request.url.path == '/api/v1/rules') {
-          return _jsonResponse(<String, dynamic>{
-            'error': 'Service Unavailable',
-            'message': 'maintenance',
-          }, 503);
-        }
-        return _jsonResponse(<String, dynamic>{});
-      });
+    test(
+      'loads rules/stats/history with default human-1 and guards dispose()',
+      () async {
+        final requestedPaths = <String>[];
+        final mockHttp = MockClient((request) async {
+          requestedPaths.add(request.url.path);
+          if (request.url.path == '/api/v1/stats/human-1') {
+            return _jsonResponse(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'player_id': 'human-1',
+                'category': 'offline_player',
+                'category_label': 'Offline Player',
+                'matches_played': 2,
+                'matches_won': 1,
+                'win_rate': 50.0,
+                'deals_played': 12,
+                'total_points': 40,
+                'best_score': 80,
+                'avg_points_per_deal': 3.33,
+                'avg_points_per_match': 20.0,
+              },
+            ]);
+          }
+          if (request.url.path == '/api/v1/history/players/human-1') {
+            return _jsonResponse(const <dynamic>[]);
+          }
+          if (request.url.path == '/api/v1/rules') {
+            return _jsonResponse(<String, dynamic>{
+              'error': 'Service Unavailable',
+              'message': 'maintenance',
+            }, 503);
+          }
+          return _jsonResponse(<String, dynamic>{});
+        });
 
-      late _FakeWebSocketChannel fakeChannel;
-      final wsClient = MatchWsClient(
-        baseUrl: 'http://localhost:8080',
-        channelFactory: (_) => fakeChannel = _FakeWebSocketChannel(),
-      );
-
-      final controller = MatchController(
-        apiClient: TafaronApiClient(
+        late _FakeWebSocketChannel fakeChannel;
+        final wsClient = MatchWsClient(
           baseUrl: 'http://localhost:8080',
-          httpClient: mockHttp,
-        ),
-        wsClient: wsClient,
-      );
+          channelFactory: (_) => fakeChannel = _FakeWebSocketChannel(),
+        );
 
-      final stats = await controller.loadStats();
-      expect(stats, hasLength(1));
-      expect(controller.playerStats, hasLength(1));
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: mockHttp,
+          ),
+          wsClient: wsClient,
+        );
 
-      final history = await controller.loadHistory();
-      expect(history, isEmpty);
+        final stats = await controller.loadStats();
+        expect(stats, hasLength(1));
+        expect(controller.playerStats, hasLength(1));
 
-      final failedRules = await controller.loadRules();
-      expect(failedRules, isNull);
-      expect(controller.errorMessage, 'maintenance');
-      expect(controller.isBusy, isFalse);
-      controller.clearError();
-      expect(controller.errorMessage, isNull);
+        final history = await controller.loadHistory();
+        expect(history, isEmpty);
 
-      expect(requestedPaths, contains('/api/v1/stats/human-1'));
-      expect(requestedPaths, contains('/api/v1/history/players/human-1'));
+        final failedRules = await controller.loadRules();
+        expect(failedRules, isNull);
+        expect(controller.errorMessage, 'maintenance');
+        expect(controller.isBusy, isFalse);
+        controller.clearError();
+        expect(controller.errorMessage, isNull);
 
-      // Connect WS directly and verify dispose prevents notifications on late events
-      await wsClient.connect('m-late');
-      var notifications = 0;
-      controller.addListener(() => notifications++);
-      controller.dispose();
-      expect(controller.isDisposed, isTrue);
+        expect(requestedPaths, contains('/api/v1/stats/human-1'));
+        expect(requestedPaths, contains('/api/v1/history/players/human-1'));
 
-      fakeChannel.pushJson(<String, dynamic>{
-        'type': 'error',
-        'error': 'late error after dispose',
-      });
-      await pumpEventQueue();
-      expect(notifications, 0);
-    });
+        // Connect WS directly and verify dispose prevents notifications on late events
+        await wsClient.connect('m-late');
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+        controller.dispose();
+        expect(controller.isDisposed, isTrue);
+
+        fakeChannel.pushJson(<String, dynamic>{
+          'type': 'error',
+          'error': 'late error after dispose',
+        });
+        await pumpEventQueue();
+        expect(notifications, 0);
+      },
+    );
 
     test('MatchWsClient emits WsErrorEvent on handshake failure and throws StateError when sending disconnected', () async {
       final wsClient = MatchWsClient(
@@ -1448,10 +1485,7 @@ void main() {
       await pumpEventQueue();
 
       expect(wsClient.status, WsConnectionStatus.error);
-      expect(
-        emitted.whereType<WsErrorEvent>().single.isTransportError,
-        isTrue,
-      );
+      expect(emitted.whereType<WsErrorEvent>().single.isTransportError, isTrue);
 
       await sub.cancel();
       await wsClient.dispose();

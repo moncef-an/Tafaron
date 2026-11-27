@@ -128,13 +128,11 @@ final class WsConnectionStatusEvent extends WsInboundEvent {
 
 /// WebSocket client for `/api/v1/matches/{match_id}/ws`.
 class MatchWsClient {
-  MatchWsClient({
-    String? baseUrl,
-    WebSocketChannelFactory? channelFactory,
-  }) : baseUrl = TafaronApiClient.normalizeBaseUrl(
-         baseUrl ?? TafaronApiClient.resolveDefaultBaseUrl(),
-       ),
-       _channelFactory = channelFactory ?? WebSocketChannel.connect;
+  MatchWsClient({String? baseUrl, WebSocketChannelFactory? channelFactory})
+    : baseUrl = TafaronApiClient.normalizeBaseUrl(
+        baseUrl ?? TafaronApiClient.resolveDefaultBaseUrl(),
+      ),
+      _channelFactory = channelFactory ?? WebSocketChannel.connect;
 
   final String baseUrl;
   final WebSocketChannelFactory _channelFactory;
@@ -307,7 +305,9 @@ class MatchWsClient {
         // Ignore close errors on already-terminated sockets.
       }
     }
-    if (emitDisconnected && !_disposed && _status != WsConnectionStatus.disconnected) {
+    if (emitDisconnected &&
+        !_disposed &&
+        _status != WsConnectionStatus.disconnected) {
       _setStatus(WsConnectionStatus.disconnected);
     } else if (!_disposed) {
       _status = WsConnectionStatus.disconnected;

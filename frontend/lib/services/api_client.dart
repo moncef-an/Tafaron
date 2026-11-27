@@ -267,10 +267,9 @@ class TafaronApiClient {
     required String category,
   }) async {
     final json = await _getJsonMap(
-      _endpoint(
-        '/stats/${Uri.encodeComponent(playerId)}',
-        <String, String>{'category': category},
-      ),
+      _endpoint('/stats/${Uri.encodeComponent(playerId)}', <String, String>{
+        'category': category,
+      }),
     );
     return PlayerStatsModel.fromJson(json);
   }
@@ -292,10 +291,7 @@ class TafaronApiClient {
     final list = await _getJsonList(
       _endpoint(
         '/history/players/${Uri.encodeComponent(playerId)}',
-        <String, String>{
-          'limit': '$limit',
-          'offset': '$offset',
-        },
+        <String, String>{'limit': '$limit', 'offset': '$offset'},
       ),
     );
     return list

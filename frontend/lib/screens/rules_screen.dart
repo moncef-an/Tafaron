@@ -274,8 +274,9 @@ class _ContractRuleCard extends StatelessWidget {
     final palette = TafaronColors.of(context);
     final points = contract.totalDealPoints;
     final pointsLabel = points > 0 ? '+$points' : '$points';
-    final pointsColor =
-        points >= 0 ? palette.positiveScore : palette.negativeScore;
+    final pointsColor = points >= 0
+        ? palette.positiveScore
+        : palette.negativeScore;
 
     return Card(
       child: Padding(

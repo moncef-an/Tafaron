@@ -207,10 +207,7 @@ class ReussiteBoardView extends StatelessWidget {
 }
 
 class _RankHeaderRow extends StatelessWidget {
-  const _RankHeaderRow({
-    required this.baseRank,
-    required this.isCompact,
-  });
+  const _RankHeaderRow({required this.baseRank, required this.isCompact});
 
   final int baseRank;
   final bool isCompact;
@@ -232,8 +229,9 @@ class _RankHeaderRow extends StatelessWidget {
                 TafaronCardVisuals.shortRank(rank),
                 style: TextStyle(
                   fontSize: isCompact ? 10 : 11,
-                  fontWeight:
-                      rank == baseRank ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: rank == baseRank
+                      ? FontWeight.w800
+                      : FontWeight.w600,
                   color: rank == baseRank
                       ? palette.brassBright
                       : theme.colorScheme.onSurfaceVariant,
@@ -332,8 +330,8 @@ class _SuitLadderRow extends StatelessWidget {
 
     final bool isPlaced =
         lane.isOpen && rank >= lane.lowRank && rank <= lane.highRank;
-    final bool isNextExtension = lane.isOpen &&
-        (rank == lane.lowRank - 1 || rank == lane.highRank + 1);
+    final bool isNextExtension =
+        lane.isOpen && (rank == lane.lowRank - 1 || rank == lane.highRank + 1);
     final bool isSuitOpener = !lane.isOpen && boardOpened && rank == baseRank;
     final bool isValidTarget = isNextExtension || isSuitOpener;
     final bool isPlayableFromHand =
@@ -396,21 +394,19 @@ class _SuitLadderRow extends StatelessWidget {
         color: isPlayableFromHand
             ? palette.brassGold.withValues(alpha: 0.24)
             : isValidTarget
-                ? palette.brassGold.withValues(alpha: 0.1)
-                : isDark
-                    ? Colors.black.withValues(alpha: 0.22)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.65,
-                      ),
+            ? palette.brassGold.withValues(alpha: 0.1)
+            : isDark
+            ? Colors.black.withValues(alpha: 0.22)
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color: isPlayableFromHand
               ? palette.brassBright
               : isValidTarget
-                  ? palette.brassGold.withValues(alpha: 0.62)
-                  : isBaseColumn
-                      ? palette.brassGold.withValues(alpha: 0.28)
-                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+              ? palette.brassGold.withValues(alpha: 0.62)
+              : isBaseColumn
+              ? palette.brassGold.withValues(alpha: 0.28)
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
           width: isPlayableFromHand ? 1.6 : 1.0,
         ),
       ),
@@ -418,13 +414,14 @@ class _SuitLadderRow extends StatelessWidget {
         shortRank,
         style: TextStyle(
           fontSize: isCompact ? 10 : 11,
-          fontWeight:
-              isValidTarget || isPlayableFromHand ? FontWeight.w700 : FontWeight.w500,
+          fontWeight: isValidTarget || isPlayableFromHand
+              ? FontWeight.w700
+              : FontWeight.w500,
           color: isPlayableFromHand
               ? (isDark ? palette.brassBright : theme.colorScheme.onSurface)
               : isValidTarget
-                  ? palette.brassGold
-                  : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.42),
+              ? palette.brassGold
+              : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.42),
         ),
       ),
     );

@@ -744,8 +744,7 @@ class PlayerRankModel {
           isWinner == other.isWinner;
 
   @override
-  int get hashCode =>
-      Object.hash(rank, position, playerName, score, isWinner);
+  int get hashCode => Object.hash(rank, position, playerName, score, isWinner);
 }
 
 /// Bot turn event emitted in `PlayActionResponse` / `action_result` (`dto.BotEventDTO`).
@@ -772,8 +771,9 @@ class BotEventModel {
       card: rawCard is Map<String, dynamic>
           ? CardModel.fromJson(rawCard)
           : null,
-      commentary:
-          (commentary != null && commentary.isNotEmpty) ? commentary : null,
+      commentary: (commentary != null && commentary.isNotEmpty)
+          ? commentary
+          : null,
     );
   }
 
@@ -869,7 +869,10 @@ class MatchStateModel {
       humanHand: _asModelList(json['human_hand'], CardModel.fromJson),
       legalPlays: _asModelList(json['legal_plays'], CardModel.fromJson),
       opponentCardCounts: _asIntMap(json['opponent_card_counts']),
-      currentTrick: _asModelList(json['current_trick'], TrickCardModel.fromJson),
+      currentTrick: _asModelList(
+        json['current_trick'],
+        TrickCardModel.fromJson,
+      ),
       lastTrickWinner: _asNullableInt(json['last_trick_winner']),
       reussiteBoard: rawReussiteBoard is Map<String, dynamic>
           ? ReussiteBoardModel.fromJson(rawReussiteBoard)

@@ -59,24 +59,24 @@ class PlayingCardWidget extends StatelessWidget {
     final double liftY = isSelected
         ? -12.0
         : isPlayable
-            ? -6.0
-            : effectiveDimmed
-                ? 2.0
-                : 0.0;
+        ? -6.0
+        : effectiveDimmed
+        ? 2.0
+        : 0.0;
 
     final Color borderColor = isSelected
         ? palette.brassBright
         : isPlayable
-            ? palette.brassGold
-            : effectiveDimmed
-                ? palette.cardBorder.withValues(alpha: 0.5)
-                : palette.cardBorder;
+        ? palette.brassGold
+        : effectiveDimmed
+        ? palette.cardBorder.withValues(alpha: 0.5)
+        : palette.cardBorder;
 
     final double borderWidth = isSelected
         ? 2.4
         : isPlayable
-            ? 2.0
-            : 1.1;
+        ? 2.0
+        : 1.1;
 
     final List<BoxShadow> shadows = effectiveDimmed
         ? const []
@@ -177,7 +177,8 @@ class PlayingCardWidget extends StatelessWidget {
       ),
     );
 
-    final semanticLabel = '$fullRank de $canonicalSuit ($effectiveShort)'
+    final semanticLabel =
+        '$fullRank de $canonicalSuit ($effectiveShort)'
         '${isPlayable ? ', playable' : ''}';
 
     return Semantics(
