@@ -5,7 +5,9 @@ import (
 
 	"github.com/moncef-an/Tafaron/internal/game/bot"
 	"github.com/moncef-an/Tafaron/internal/game/card"
+	"github.com/moncef-an/Tafaron/internal/game/contract"
 	"github.com/moncef-an/Tafaron/internal/game/deck"
+	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
 )
 
@@ -287,5 +289,60 @@ func TestMatch_Rankings_WithTies(t *testing.T) {
 	// 4th player should be Rank 4
 	if ranks[3].Rank != 4 {
 		t.Errorf("expected Rank 4 for 4th player, got %d", ranks[3].Rank)
+	}
+}
+
+func TestMatch_RoiDeCoeur_EarlyFinishAdvancesCleanly(t *testing.T) {
+	players := makeTestPlayers()
+	m, err := NewMatch(MatchConfig{
+		ID:           "m-roi-early",
+		Mode:         ModeQuick6,
+		Players:      players,
+		AnnouncerPos: player.North,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SelectContract(player.North, contract.RoiDeCoeur); err != nil {
+		t.Fatal(err)
+	}
+
+	g := m.CurrentGame()
+	g.Players[player.North].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Sept}, {Suit: card.Pique, Rank: card.Sept}}
+	g.Players[player.East].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.As}, {Suit: card.Pique, Rank: card.Huit}}
+	g.Players[player.South].Hand = deck.Hand{{Suit: card.Coeur, Rank: card.Roi}, {Suit: card.Pique, Rank: card.Neuf}}
+	g.Players[player.West].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Huit}, {Suit: card.Pique, Rank: card.Dix}}
+
+	for _, play := range []struct {
+		pos player.Position
+		c   card.Card
+	}{
+		{player.North, card.Card{Suit: card.Trefle, Rank: card.Sept}},
+		{player.East, card.Card{Suit: card.Trefle, Rank: card.As}},
+		{player.South, card.Card{Suit: card.Coeur, Rank: card.Roi}},
+		{player.West, card.Card{Suit: card.Trefle, Rank: card.Huit}},
+	} {
+		if err := m.PlayTurn(play.pos, bot.BotAction{Type: bot.ActionPlayCard, Card: play.c}); err != nil {
+			t.Fatalf("PlayTurn %v failed: %v", play.pos, err)
+		}
+	}
+
+	if g.Status != game.DealFinished {
+		t.Fatalf("expected DealFinished immediately after R♥ taken, got %v", g.Status)
+	}
+	if g.TricksCompleted != 1 {
+		t.Fatalf("expected TricksCompleted == 1, got %d", g.TricksCompleted)
+	}
+	if err := m.FinishDeal(); err != nil {
+		t.Fatalf("FinishDeal failed: %v", err)
+	}
+	if m.CurrentDealNumber() != 2 {
+		t.Fatalf("expected CurrentDealNumber == 2 after FinishDeal, got %d", m.CurrentDealNumber())
+	}
+	if len(m.History()) != 1 || m.History()[0].DealScores[player.East] != -40 {
+		t.Fatalf("expected recorded deal score -40 for East, got %+v", m.History())
 	}
 }

@@ -350,7 +350,15 @@ func (g *Game) canLeadHeart(hand deck.Hand) bool {
 	if !isHeartLeadRestricted(g.CurrentContract) {
 		return true
 	}
-	return g.HeartsBroken || hand.HasOnlySuit(card.Coeur)
+	if g.HeartsBroken || hand.HasOnlySuit(card.Coeur) {
+		return true
+	}
+	for _, count := range g.DealStats.HeartsWon {
+		if count > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func isHeartLeadRestricted(c contract.Contract) bool {
@@ -377,6 +385,7 @@ func (g *Game) updateDealStatsForTrick(winner player.Position) {
 	g.DealStats.TricksWon[winner]++
 	for _, pc := range g.CurrentTrick.Cards {
 		if pc.Card.Suit == card.Coeur {
+			g.HeartsBroken = true
 			g.DealStats.HeartsWon[winner]++
 			if pc.Card.Rank == card.Roi {
 				g.DealStats.KingOfHeartsTaker[winner]++

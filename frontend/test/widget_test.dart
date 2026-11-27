@@ -10,6 +10,7 @@ import 'package:tafaron_app/models/tafaron_models.dart';
 import 'package:tafaron_app/services/api_client.dart';
 import 'package:tafaron_app/services/match_ws_client.dart';
 import 'package:tafaron_app/state/match_controller.dart';
+import 'package:tafaron_app/widgets/playing_card.dart';
 import 'package:tafaron_app/widgets/reussite_board_view.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -1504,6 +1505,178 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ReussiteBoardView), findsOneWidget);
       expect(find.text('Base: Valet (V)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Legal hand cards do not highlight before trick resolution completes and Roi de coeur early deal_finished transitions cleanly',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final initialState = <String, dynamic>{
+        'match_id': 'match-highlight-1',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'playing_deal',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': _contractRuleJson(TafaronContract.roiDeCoeur),
+        'unplayed_contracts': <String>['Les plis'],
+        'current_turn': 2,
+        'is_human_turn': true,
+        'must_pass': false,
+        'human_hand': <Map<String, dynamic>>[
+          _cardJson('Trèfle', 1), // 7♣
+          _cardJson('Pique', 2), // 8♠
+          _cardJson('Cœur', 3), // 9♥
+        ],
+        'legal_plays': <Map<String, dynamic>>[
+          _cardJson('Trèfle', 1),
+          _cardJson('Pique', 2),
+        ],
+        'opponent_card_counts': <String, int>{'North': 3, 'East': 3, 'West': 3},
+        'current_trick': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'position': 1,
+            'player': 'Bot East',
+            'card': _cardJson('Trèfle', 4),
+          },
+        ],
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final nextTrickHumanTurnState = <String, dynamic>{
+        ...initialState,
+        'human_hand': <Map<String, dynamic>>[
+          _cardJson('Pique', 2),
+          _cardJson('Cœur', 3),
+        ],
+        'legal_plays': <Map<String, dynamic>>[
+          _cardJson('Pique', 2),
+          _cardJson('Cœur', 3),
+        ],
+        'opponent_card_counts': <String, int>{'North': 2, 'East': 2, 'West': 2},
+        'current_trick': const <Map<String, dynamic>>[],
+      };
+
+      final earlyRoiDealFinished = <String, dynamic>{
+        ...nextTrickHumanTurnState,
+        'status': 'deal_finished',
+        'is_human_turn': false,
+        'human_hand': <Map<String, dynamic>>[_cardJson('Cœur', 3)],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 1, 'East': 1, 'West': 1},
+        'cumulative_scores': <String, int>{
+          'North': -40,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      var playStep = 0;
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((_) async => _jsonResponse(initialState, 201)),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => _FakeWebSocketChannel(
+            onClientMessage: (msg, channel) {
+              if (msg['type'] == 'play_action') {
+                playStep++;
+                if (playStep == 1) {
+                  channel.pushJson(<String, dynamic>{
+                    'type': 'action_result',
+                    'action': 'play_card',
+                    'bot_events': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'position': 3,
+                        'player_name': 'Bot West',
+                        'action': 'card_played',
+                        'card': _cardJson('Trèfle', 2),
+                      },
+                      <String, dynamic>{
+                        'position': 0,
+                        'player_name': 'Bot North',
+                        'action': 'card_played',
+                        'card': _cardJson('Trèfle', 3),
+                      },
+                    ],
+                    'match_state': nextTrickHumanTurnState,
+                  });
+                } else {
+                  channel.pushJson(<String, dynamic>{
+                    'type': 'action_result',
+                    'action': 'play_card',
+                    'bot_events': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'position': 3,
+                        'player_name': 'Bot West',
+                        'action': 'card_played',
+                        'card': _cardJson('Cœur', 7), // R♥ discarded
+                      },
+                      <String, dynamic>{
+                        'position': 0,
+                        'player_name': 'Bot North',
+                        'action': 'card_played',
+                        'card': _cardJson('Pique', 8), // North takes R♥
+                      },
+                      <String, dynamic>{
+                        'position': 1,
+                        'player_name': 'Bot East',
+                        'action': 'card_played',
+                        'card': _cardJson('Pique', 1),
+                      },
+                    ],
+                    'match_state': earlyRoiDealFinished,
+                  });
+                }
+              }
+            },
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createMatch(playerPosition: TafaronSeat.south);
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('hand_card_7♣')));
+      // Advance partially through trick resolution (human + bot cards still resolving).
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final midTrickCard = tester.widget<PlayingCardWidget>(
+        find.byKey(const Key('hand_card_8♠')),
+      );
+      expect(midTrickCard.isPlayable, isFalse);
+      expect(find.text('Your turn — tap a highlighted card'), findsNothing);
+
+      // Once trick animation & collection finish, legal cards highlight.
+      await tester.pumpAndSettle();
+      final readyCard = tester.widget<PlayingCardWidget>(
+        find.byKey(const Key('hand_card_8♠')),
+      );
+      expect(readyCard.isPlayable, isTrue);
+      expect(find.text('Your turn — tap a highlighted card'), findsOneWidget);
+
+      // Play 8♠ -> North takes R♥ -> deal finishes immediately despite cards left in hand.
+      await tester.tap(find.byKey(const Key('hand_card_8♠')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('deal_finished_overlay')), findsOneWidget);
+      expect(find.text('-40'), findsWidgets);
     },
   );
 }

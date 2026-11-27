@@ -926,6 +926,8 @@ class _GameTableScreenState extends State<GameTableScreen>
             controller.isDealFinished && !_isChoreographing;
         final showMatchFinished =
             controller.isMatchFinished && !_isChoreographing;
+        final isTransitioning =
+            _isChoreographing || _contractAnnouncement != null;
 
         return Scaffold(
           body: DecoratedBox(
@@ -974,7 +976,7 @@ class _GameTableScreenState extends State<GameTableScreen>
                         capturedBadges:
                             _capturedPenaltiesBySeat[humanPos] ??
                             const <String>[],
-                        isInteractionLocked: _isChoreographing,
+                        isInteractionLocked: isTransitioning,
                         onPlayCard: _handleHumanCardTap,
                       ),
                     ],
@@ -1143,6 +1145,7 @@ class _GameTableScreenState extends State<GameTableScreen>
     final topSeat = order[2];
     final leftSeat = order[3];
 
+    final isTransitioning = _isChoreographing || _contractAnnouncement != null;
     final dealDeltas = widget.controller.currentDealScoreDelta;
     Widget buildBadge(int seat, {bool compact = false}) {
       return KeyedSubtree(
@@ -1154,6 +1157,7 @@ class _GameTableScreenState extends State<GameTableScreen>
           cardCount: _cardCountForSeat(seat, state, humanPos),
           isAnnouncer: state.announcer == seat,
           isCurrentTurn:
+              !isTransitioning &&
               (state.isPlayingDeal || state.isWaitingContract) &&
               state.currentTurn == seat,
           isHuman: seat == humanPos,
@@ -1182,7 +1186,7 @@ class _GameTableScreenState extends State<GameTableScreen>
           : null,
       highlightedReussiteCard: _lastReussiteShortCard,
       reussiteActionLabel: _reussiteActionLabel,
-      isInteractionLocked: _isChoreographing,
+      isInteractionLocked: isTransitioning,
       onPlayCard: _handleHumanCardTap,
     );
 
@@ -1928,11 +1932,10 @@ class _ContractChoiceButton extends StatelessWidget {
 
   String _fallbackDescription(TafaronContract c) {
     return switch (c) {
-      TafaronContract.roiDeCoeur => 'Avoid the King of Hearts (-40). Cannot lead Hearts unless only Hearts.',
+      TafaronContract.roiDeCoeur => 'Avoid the King of Hearts (-40). Deal ends immediately when R♥ is taken. Hearts must be broken to lead.',
       TafaronContract.lesPlis => 'Avoid winning tricks (-5 pts per trick).',
       TafaronContract.lesDames => 'Avoid taking Queens (-10 pts per Queen).',
-      TafaronContract.lesCoeurs =>
-        'Avoid taking Hearts (-5 pts per Heart). Restricted Heart leads.',
+      TafaronContract.lesCoeurs => 'Avoid taking Hearts (-5 pts per Heart). Hearts must be broken to lead.',
       TafaronContract.reussite =>
         'Domino ladders 7–A. 1st +200, 2nd +120. Ace gives replay.',
       TafaronContract.salade =>
@@ -2182,7 +2185,7 @@ class _TrickArena extends StatelessWidget {
         SizedBox(height: isCompact ? 6 : 10),
         bottomSlot,
         const SizedBox(height: 10),
-        if (state.isPlayingDeal)
+        if (state.isPlayingDeal && !isChoreographing)
           Text(
             state.isHumanTurn
                 ? 'Your turn — tap a highlighted card'
@@ -2338,7 +2341,11 @@ class _HumanHandTray extends StatelessWidget {
       });
 
     final isActivePlayTurn =
-        state.isPlayingDeal && state.isHumanTurn && !state.mustPass;
+        state.isPlayingDeal &&
+        state.isHumanTurn &&
+        !state.mustPass &&
+        !isInteractionLocked &&
+        !controller.isBusy;
 
     return Container(
       width: double.infinity,
@@ -2367,6 +2374,7 @@ class _HumanHandTray extends StatelessWidget {
                       cardCount: state.humanHand.length,
                       isAnnouncer: state.announcer == humanPos,
                       isCurrentTurn:
+                          !isInteractionLocked &&
                           (state.isPlayingDeal || state.isWaitingContract) &&
                           state.currentTurn == humanPos,
                       isHuman: true,
