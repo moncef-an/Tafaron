@@ -26,10 +26,13 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
   }
 
   Future<void> _refreshAll() async {
-    await Future.wait(<Future<Object>>[
-      widget.controller.loadStats(),
-      widget.controller.loadHistory(),
-    ]);
+    await widget.controller.loadStats();
+    final statsErr = widget.controller.errorMessage;
+    await widget.controller.loadHistory();
+    if (statsErr != null && widget.controller.errorMessage == null) {
+      // Preserve first failure if history returned empty/success.
+      await widget.controller.loadStats();
+    }
   }
 
   Future<void> _openMatchDetail(MatchSummaryModel match) async {
@@ -180,9 +183,7 @@ class _StatsTab extends StatelessWidget {
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    Chip(
-                      label: Text('$winPct% Win Rate'),
-                    ),
+                    Chip(label: Text('$winPct% Win Rate')),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -194,10 +195,7 @@ class _StatsTab extends StatelessWidget {
                       label: 'Matches',
                       value: '${item.matchesWon}/${item.matchesPlayed} won',
                     ),
-                    _MetricChip(
-                      label: 'Deals',
-                      value: '${item.dealsPlayed}',
-                    ),
+                    _MetricChip(label: 'Deals', value: '${item.dealsPlayed}'),
                     _MetricChip(
                       label: 'Best Score',
                       value: item.bestScore > 0
@@ -424,7 +422,10 @@ class _MatchDetailSheet extends StatelessWidget {
                   ),
               ],
               const SizedBox(height: 16),
-              Text('Deal-by-Deal Breakdown', style: theme.textTheme.titleMedium),
+              Text(
+                'Deal-by-Deal Breakdown',
+                style: theme.textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
               if (detail.deals.isEmpty)
                 const Text('No deal records available.')
@@ -452,7 +453,9 @@ class _MatchDetailSheet extends StatelessWidget {
                                 Text(
                                   '${deal.scoreForSeat(pos)}',
                                   style: const TextStyle(
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),

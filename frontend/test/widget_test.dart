@@ -148,11 +148,7 @@ void main() {
           _cardJson('Trèfle', 1),
         ],
         'legal_plays': null,
-        'opponent_card_counts': <String, int>{
-          'North': 8,
-          'East': 8,
-          'West': 8,
-        },
+        'opponent_card_counts': <String, int>{'North': 8, 'East': 8, 'West': 8},
         'current_trick': null,
         'cumulative_scores': <String, int>{
           'North': 0,
@@ -192,11 +188,7 @@ void main() {
         'is_human_turn': false,
         'human_hand': const <Map<String, dynamic>>[],
         'legal_plays': null,
-        'opponent_card_counts': <String, int>{
-          'North': 0,
-          'East': 0,
-          'West': 0,
-        },
+        'opponent_card_counts': <String, int>{'North': 0, 'East': 0, 'West': 0},
         'current_trick': null,
         'cumulative_scores': <String, int>{
           'North': 0,
@@ -345,7 +337,9 @@ void main() {
       expect(find.byKey(const Key('start_match_button')), findsOneWidget);
 
       // Expand server config & test live health ping.
-      await tester.ensureVisible(find.byKey(const Key('server_settings_toggle')));
+      await tester.ensureVisible(
+        find.byKey(const Key('server_settings_toggle')),
+      );
       await tester.tap(find.byKey(const Key('server_settings_toggle')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('ping_health_button')));
@@ -411,11 +405,7 @@ void main() {
       'must_pass': true,
       'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
       'legal_plays': null,
-      'opponent_card_counts': <String, int>{
-        'North': 4,
-        'East': 3,
-        'West': 5,
-      },
+      'opponent_card_counts': <String, int>{'North': 4, 'East': 3, 'West': 5},
       'reussite_board': <String, dynamic>{
         'is_opened': true,
         'base_rank': 5,
@@ -544,9 +534,7 @@ void main() {
               forbiddenOpeningRanks: <String>['Sept (1)', 'As (8)'],
             ),
           ],
-          'zero_sum_invariants': <String>[
-            'Series total across 4 players = 0',
-          ],
+          'zero_sum_invariants': <String>['Series total across 4 players = 0'],
         });
       }
       if (request.url.path == '/api/v1/stats/human-1') {
@@ -659,68 +647,149 @@ void main() {
     expect(find.text('Réussite'), findsOneWidget);
   });
 
-  testWidgets('Editing backend URL and tapping Start Match once uses updated controller', (
+  testWidgets(
+    'Editing backend URL and tapping Start Match once uses updated controller',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final createdUrls = <String>[];
+      final controllers = <String, MatchController>{};
+      var oldUrlCalled = false;
+      var newUrlCalled = false;
+
+      MatchController buildControllerForUrl(String baseUrl) {
+        createdUrls.add(baseUrl);
+        final httpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/matches') {
+            if (baseUrl == 'http://localhost:8080') {
+              oldUrlCalled = true;
+            } else if (baseUrl == 'http://127.0.0.1:18089') {
+              newUrlCalled = true;
+            }
+            return _jsonResponse(<String, dynamic>{
+              'match_id': 'match-url-1',
+              'mode': 'Standard (24 Deals)',
+              'category': 'offline_player',
+              'status': 'waiting_contract',
+              'total_deals': 24,
+              'current_deal': 1,
+              'current_series': 1,
+              'shuffler': 0,
+              'announcer': 2,
+              'active_contract': null,
+              'unplayed_contracts': <String>['Roi de cœur'],
+              'current_turn': 2,
+              'is_human_turn': false,
+              'must_pass': false,
+              'human_hand': <Map<String, dynamic>>[_cardJson('Cœur', 7)],
+              'legal_plays': null,
+              'opponent_card_counts': <String, int>{
+                'North': 8,
+                'East': 8,
+                'West': 8,
+              },
+              'cumulative_scores': <String, int>{
+                'North': 0,
+                'East': 0,
+                'South': 0,
+                'West': 0,
+              },
+            }, 201);
+          }
+          return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+        });
+
+        final controller = MatchController(
+          apiClient: TafaronApiClient(baseUrl: baseUrl, httpClient: httpClient),
+          wsClient: MatchWsClient(
+            baseUrl: baseUrl,
+            channelFactory: (_) => throw StateError('REST fallback in test'),
+          ),
+        );
+        controllers[baseUrl] = controller;
+        return controller;
+      }
+
+      await tester.pumpWidget(
+        TafaronApp(
+          initialBaseUrl: 'http://localhost:8080',
+          controllerBuilder: buildControllerForUrl,
+        ),
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const Key('server_settings_toggle')),
+      );
+      await tester.tap(find.byKey(const Key('server_settings_toggle')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('backend_url_field')),
+        'http://127.0.0.1:18089',
+      );
+      await tester.ensureVisible(find.byKey(const Key('start_match_button')));
+      await tester.tap(find.byKey(const Key('start_match_button')));
+      await tester.pumpAndSettle();
+
+      expect(createdUrls, <String>[
+        'http://localhost:8080',
+        'http://127.0.0.1:18089',
+      ]);
+      expect(controllers['http://localhost:8080']?.isDisposed, isTrue);
+      expect(oldUrlCalled, isFalse);
+      expect(newUrlCalled, isTrue);
+      expect(
+        find.byKey(const Key('contract_option_roi_de_coeur')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Editing backend URL and tapping Rules uses updated controller', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final createdUrls = <String>[];
-    final controllers = <String, MatchController>{};
-    var oldUrlCalled = false;
-    var newUrlCalled = false;
+    var oldRulesCalled = false;
+    var newRulesCalled = false;
 
     MatchController buildControllerForUrl(String baseUrl) {
-      createdUrls.add(baseUrl);
       final httpClient = MockClient((request) async {
-        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+        if (request.url.path == '/api/v1/rules') {
           if (baseUrl == 'http://localhost:8080') {
-            oldUrlCalled = true;
+            oldRulesCalled = true;
           } else if (baseUrl == 'http://127.0.0.1:18089') {
-            newUrlCalled = true;
+            newRulesCalled = true;
           }
           return _jsonResponse(<String, dynamic>{
-            'match_id': 'match-url-1',
-            'mode': 'Standard (24 Deals)',
-            'category': 'offline_player',
-            'status': 'waiting_contract',
-            'total_deals': 24,
-            'current_deal': 1,
-            'current_series': 1,
-            'shuffler': 0,
-            'announcer': 2,
-            'active_contract': null,
-            'unplayed_contracts': <String>['Roi de cœur'],
-            'current_turn': 2,
-            'is_human_turn': false,
-            'must_pass': false,
-            'human_hand': <Map<String, dynamic>>[_cardJson('Cœur', 7)],
-            'legal_plays': null,
-            'opponent_card_counts': <String, int>{
-              'North': 8,
-              'East': 8,
-              'West': 8,
-            },
-            'cumulative_scores': <String, int>{
-              'North': 0,
-              'East': 0,
-              'South': 0,
-              'West': 0,
-            },
-          }, 201);
+            'game_title': 'Tafaron (Updated URL)',
+            'players_count': 4,
+            'deck_size': 32,
+            'cards_per_player': 8,
+            'turn_direction': 'CCW',
+            'trumps': 'None',
+            'match_progression': '24 deals',
+            'announcer_rotation': 'CCW',
+            'shuffler_determination': 'R♥',
+            'ranks': <String>['Sept'],
+            'suits': <String>['Cœur'],
+            'contracts': const <Map<String, dynamic>>[],
+            'zero_sum_invariants': <String>['Total = 0'],
+          });
         }
         return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
       });
 
-      final controller = MatchController(
+      return MatchController(
         apiClient: TafaronApiClient(baseUrl: baseUrl, httpClient: httpClient),
         wsClient: MatchWsClient(
           baseUrl: baseUrl,
-          channelFactory: (_) => throw StateError('REST fallback in test'),
+          channelFactory: (_) => throw StateError('unused'),
         ),
       );
-      controllers[baseUrl] = controller;
-      return controller;
     }
 
     await tester.pumpWidget(
@@ -738,189 +807,249 @@ void main() {
       find.byKey(const Key('backend_url_field')),
       'http://127.0.0.1:18089',
     );
-    await tester.ensureVisible(find.byKey(const Key('start_match_button')));
-    await tester.tap(find.byKey(const Key('start_match_button')));
+    await tester.ensureVisible(find.byKey(const Key('open_rules_button')));
+    await tester.tap(find.byKey(const Key('open_rules_button')));
     await tester.pumpAndSettle();
 
-    expect(createdUrls, <String>[
-      'http://localhost:8080',
-      'http://127.0.0.1:18089',
-    ]);
-    expect(controllers['http://localhost:8080']?.isDisposed, isTrue);
-    expect(oldUrlCalled, isFalse);
-    expect(newUrlCalled, isTrue);
-    expect(find.byKey(const Key('contract_option_roi_de_coeur')), findsOneWidget);
+    expect(oldRulesCalled, isFalse);
+    expect(newRulesCalled, isTrue);
+    expect(find.text('Tafaron (Updated URL)'), findsOneWidget);
   });
 
-  testWidgets('Lobby renders cleanly without overflow on 360x740 mobile viewport', (
-    WidgetTester tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 740));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final apiClient = TafaronApiClient(
-      baseUrl: 'http://localhost:8080',
-      httpClient: MockClient(
-        (_) async => _jsonResponse(<String, dynamic>{'error': 'unused'}, 404),
-      ),
-    );
-    final controller = MatchController(apiClient: apiClient);
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(TafaronApp(controller: controller));
-    await tester.pumpAndSettle();
-
-    expect(find.text('TAFARON'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    await tester.ensureVisible(find.byKey(const Key('server_settings_toggle')));
-    await tester.tap(find.byKey(const Key('server_settings_toggle')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('backend_url_field')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Error banner renders above Deal and Match Finished overlays and is dismissible', (
+  testWidgets('Editing backend URL and tapping Rules uses updated controller', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 820));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final dealFinishedState = <String, dynamic>{
-      'match_id': 'match-err-1',
-      'mode': 'Quick (6 Deals)',
-      'category': 'offline_player',
-      'status': 'deal_finished',
-      'total_deals': 6,
-      'current_deal': 1,
-      'current_series': 1,
-      'shuffler': 0,
-      'announcer': 2,
-      'active_contract': _contractRuleJson(TafaronContract.roiDeCoeur),
-      'unplayed_contracts': <String>['Les plis'],
-      'current_turn': 2,
-      'is_human_turn': false,
-      'must_pass': false,
-      'human_hand': const <Map<String, dynamic>>[],
-      'legal_plays': null,
-      'opponent_card_counts': <String, int>{
-        'North': 0,
-        'East': 0,
-        'West': 0,
-      },
-      'cumulative_scores': <String, int>{
-        'North': 0,
-        'East': 0,
-        'South': -40,
-        'West': 0,
-      },
-    };
+    var oldRulesCalled = false;
+    var newRulesCalled = false;
 
-    final matchFinishedState = <String, dynamic>{
-      ...dealFinishedState,
-      'status': 'match_finished',
-      'current_deal': 6,
-      'opponent_card_counts': const <String, int>{},
-      'rankings': <Map<String, dynamic>>[
-        <String, dynamic>{
+    MatchController buildControllerForUrl(String baseUrl) {
+      final httpClient = MockClient((request) async {
+        if (request.url.path == '/api/v1/rules') {
+          if (baseUrl == 'http://localhost:8080') {
+            oldRulesCalled = true;
+          } else if (baseUrl == 'http://127.0.0.1:18089') {
+            newRulesCalled = true;
+          }
+          return _jsonResponse(<String, dynamic>{
+            'game_title': 'Tafaron (Updated URL)',
+            'players_count': 4,
+            'deck_size': 32,
+            'cards_per_player': 8,
+            'turn_direction': 'CCW',
+            'trumps': 'None',
+            'match_progression': '24 deals',
+            'announcer_rotation': 'CCW',
+            'shuffler_determination': 'R♥',
+            'ranks': <String>['Sept'],
+            'suits': <String>['Cœur'],
+            'contracts': const <Map<String, dynamic>>[],
+            'zero_sum_invariants': <String>['Total = 0'],
+          });
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+      });
+
+      return MatchController(
+        apiClient: TafaronApiClient(baseUrl: baseUrl, httpClient: httpClient),
+        wsClient: MatchWsClient(
+          baseUrl: baseUrl,
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      TafaronApp(
+        initialBaseUrl: 'http://localhost:8080',
+        controllerBuilder: buildControllerForUrl,
+      ),
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('server_settings_toggle')));
+    await tester.tap(find.byKey(const Key('server_settings_toggle')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('backend_url_field')),
+      'http://127.0.0.1:18089',
+    );
+    await tester.ensureVisible(find.byKey(const Key('open_rules_button')));
+    await tester.tap(find.byKey(const Key('open_rules_button')));
+    await tester.pumpAndSettle();
+
+    expect(oldRulesCalled, isFalse);
+    expect(newRulesCalled, isTrue);
+    expect(find.text('Tafaron (Updated URL)'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Lobby renders cleanly without overflow on 360x740 mobile viewport',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final apiClient = TafaronApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: MockClient(
+          (_) async => _jsonResponse(<String, dynamic>{'error': 'unused'}, 404),
+        ),
+      );
+      final controller = MatchController(apiClient: apiClient);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      expect(find.text('TAFARON'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('server_settings_toggle')),
+      );
+      await tester.tap(find.byKey(const Key('server_settings_toggle')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('backend_url_field')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Error banner renders above Deal and Match Finished overlays and is dismissible',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final dealFinishedState = <String, dynamic>{
+        'match_id': 'match-err-1',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'deal_finished',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': _contractRuleJson(TafaronContract.roiDeCoeur),
+        'unplayed_contracts': <String>['Les plis'],
+        'current_turn': 2,
+        'is_human_turn': false,
+        'must_pass': false,
+        'human_hand': const <Map<String, dynamic>>[],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 0, 'East': 0, 'West': 0},
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': -40,
+          'West': 0,
+        },
+      };
+
+      final matchFinishedState = <String, dynamic>{
+        ...dealFinishedState,
+        'status': 'match_finished',
+        'current_deal': 6,
+        'opponent_card_counts': const <String, int>{},
+        'rankings': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'rank': 1,
+            'position': 0,
+            'player_name': 'North',
+            'score': 40,
+            'is_winner': true,
+          },
+          <String, dynamic>{
+            'rank': 2,
+            'position': 2,
+            'player_name': 'Player',
+            'score': -40,
+            'is_winner': false,
+          },
+        ],
+        'winner': <String, dynamic>{
           'rank': 1,
           'position': 0,
           'player_name': 'North',
           'score': 40,
           'is_winner': true,
         },
-        <String, dynamic>{
-          'rank': 2,
-          'position': 2,
-          'player_name': 'Player',
-          'score': -40,
-          'is_winner': false,
-        },
-      ],
-      'winner': <String, dynamic>{
-        'rank': 1,
-        'position': 0,
-        'player_name': 'North',
-        'score': 40,
-        'is_winner': true,
-      },
-    };
+      };
 
-    var createCount = 0;
-    var nextDealCalls = 0;
-    final httpClient = MockClient((request) async {
-      if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
-        createCount++;
-        if (createCount == 1) {
-          return _jsonResponse(dealFinishedState, 201);
-        }
-        return _jsonResponse(<String, dynamic>{
-          'error': 'rematch_failed',
-          'message': 'Play Again failed on server',
-        }, 500);
-      }
-      if (request.method == 'POST' &&
-          request.url.path == '/api/v1/matches/match-err-1/next-deal') {
-        nextDealCalls++;
-        if (nextDealCalls == 1) {
+      var createCount = 0;
+      var nextDealCalls = 0;
+      final httpClient = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+          createCount++;
+          if (createCount == 1) {
+            return _jsonResponse(dealFinishedState, 201);
+          }
           return _jsonResponse(<String, dynamic>{
-            'error': 'next_deal_failed',
-            'message': 'Next deal server error',
+            'error': 'rematch_failed',
+            'message': 'Play Again failed on server',
           }, 500);
         }
-        return _jsonResponse(matchFinishedState, 200);
-      }
-      return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
-    });
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/matches/match-err-1/next-deal') {
+          nextDealCalls++;
+          if (nextDealCalls == 1) {
+            return _jsonResponse(<String, dynamic>{
+              'error': 'next_deal_failed',
+              'message': 'Next deal server error',
+            }, 500);
+          }
+          return _jsonResponse(matchFinishedState, 200);
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+      });
 
-    final apiClient = TafaronApiClient(
-      baseUrl: 'http://localhost:8080',
-      httpClient: httpClient,
-    );
-    final wsClient = MatchWsClient(
-      baseUrl: 'http://localhost:8080',
-      channelFactory: (_) => throw StateError('Force REST fallback'),
-    );
-    final controller = MatchController(
-      apiClient: apiClient,
-      wsClient: wsClient,
-    );
-    addTearDown(controller.dispose);
+      final apiClient = TafaronApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: httpClient,
+      );
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) => throw StateError('Force REST fallback'),
+      );
+      final controller = MatchController(
+        apiClient: apiClient,
+        wsClient: wsClient,
+      );
+      addTearDown(controller.dispose);
 
-    await controller.createMatch(playerPosition: TafaronSeat.south);
-    await tester.pumpWidget(
-      TafaronApp(
-        controller: controller,
-      ),
-    );
-    await tester.pumpAndSettle();
+      await controller.createMatch(playerPosition: TafaronSeat.south);
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
 
-    // Fail Next Deal while Deal Finished overlay is open.
-    expect(find.byKey(const Key('deal_finished_overlay')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('next_deal_button')));
-    await tester.pumpAndSettle();
+      // Fail Next Deal while Deal Finished overlay is open.
+      expect(find.byKey(const Key('deal_finished_overlay')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('next_deal_button')));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
-    expect(find.text('Next deal server error'), findsOneWidget);
+      expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
+      expect(find.text('Next deal server error'), findsOneWidget);
 
-    // Dismiss button must be clickable above the Deal Finished overlay scrim.
-    await tester.tap(find.byKey(const Key('dismiss_error_button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('table_error_banner')), findsNothing);
+      // Dismiss button must be clickable above the Deal Finished overlay scrim.
+      await tester.tap(find.byKey(const Key('dismiss_error_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('table_error_banner')), findsNothing);
 
-    // Succeed Next Deal -> Match Finished overlay -> fail Play Again.
-    await tester.tap(find.byKey(const Key('next_deal_button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('match_finished_overlay')), findsOneWidget);
+      // Succeed Next Deal -> Match Finished overlay -> fail Play Again.
+      await tester.tap(find.byKey(const Key('next_deal_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('match_finished_overlay')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('play_again_button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
-    expect(find.text('Play Again failed on server'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('play_again_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('table_error_banner')), findsOneWidget);
+      expect(find.text('Play Again failed on server'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('dismiss_error_button')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('table_error_banner')), findsNothing);
-  });
+      await tester.tap(find.byKey(const Key('dismiss_error_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('table_error_banner')), findsNothing);
+    },
+  );
 }

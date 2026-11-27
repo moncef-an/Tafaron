@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+    branches:
+      - main
+      - 'feat/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Go Backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check Go formatting (informational)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::notice::Unformatted Go files (informational):"
+            echo "$unformatted"
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run Go tests
+        run: go test -race -count=1 ./...
+
+      - name: Build Go packages
+        run: go build ./...
+
+      - name: Smoke test server health endpoint
+        run: |
+          BIN_PATH="${RUNNER_TEMP:-/tmp}/tafaron-server"
+          go build -o "$BIN_PATH" ./cmd/server
+          PORT=18080 "$BIN_PATH" >/tmp/tafaron-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -f "$BIN_PATH" /tmp/tafaron-server.log' EXIT
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/api/v1/health; then
+              echo ""
+              exit 0
+            fi
+            sleep 0.2
+          done
+          cat /tmp/tafaron-server.log || true
+          exit 1
+
+  frontend:
+    name: Flutter Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Flutter project presence
+        id: check_frontend
+        run: |
+          if [ -f "frontend/pubspec.yaml" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Flutter
+        if: steps.check_frontend.outputs.exists == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Check Dart formatting
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: frontend
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze Flutter project
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: frontend
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: frontend
+        run: flutter test
+
+      - name: Build Flutter web release
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: frontend
+        run: flutter build web --release

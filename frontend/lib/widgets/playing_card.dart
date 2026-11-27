@@ -59,24 +59,24 @@ class PlayingCardWidget extends StatelessWidget {
     final double liftY = isSelected
         ? -12.0
         : isPlayable
-            ? -6.0
-            : effectiveDimmed
-                ? 2.0
-                : 0.0;
+        ? -6.0
+        : effectiveDimmed
+        ? 2.0
+        : 0.0;
 
     final Color borderColor = isSelected
         ? palette.brassBright
         : isPlayable
-            ? palette.brassGold
-            : effectiveDimmed
-                ? palette.cardBorder.withValues(alpha: 0.5)
-                : palette.cardBorder;
+        ? palette.brassGold
+        : effectiveDimmed
+        ? palette.cardBorder.withValues(alpha: 0.5)
+        : palette.cardBorder;
 
     final double borderWidth = isSelected
         ? 2.4
         : isPlayable
-            ? 2.0
-            : 1.1;
+        ? 2.0
+        : 1.1;
 
     final List<BoxShadow> shadows = effectiveDimmed
         ? const []
@@ -96,80 +96,91 @@ class PlayingCardWidget extends StatelessWidget {
               ),
           ];
 
-    final cardBody = AnimatedContainer(
+    final double scale = isSelected
+        ? 1.04
+        : isPlayable
+        ? 1.015
+        : 1.0;
+
+    final cardBody = AnimatedScale(
+      scale: scale,
       duration: const Duration(milliseconds: 170),
       curve: Curves.easeOutCubic,
-      width: cardWidth,
-      height: cardHeight,
-      transform: Matrix4.translationValues(0, liftY, 0),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? Color.lerp(palette.cardIvory, palette.brassBright, 0.1)
-            : palette.cardIvory,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: shadows,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius - 1),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: interactive ? onTap : null,
-            splashColor: palette.brassGold.withValues(alpha: 0.24),
-            highlightColor: palette.brassGold.withValues(alpha: 0.12),
-            child: Padding(
-              padding: EdgeInsets.all(isCompact ? 3.5 : 5.0),
-              child: Stack(
-                children: [
-                  if (rank >= 5 && !isCompact)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: Container(
-                          margin: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(
-                              color: suitColor.withValues(alpha: 0.14),
-                              width: 0.8,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 170),
+        curve: Curves.easeOutCubic,
+        width: cardWidth,
+        height: cardHeight,
+        transform: Matrix4.translationValues(0, liftY, 0),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? Color.lerp(palette.cardIvory, palette.brassBright, 0.1)
+              : palette.cardIvory,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: borderColor, width: borderWidth),
+          boxShadow: shadows,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius - 1),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: interactive ? onTap : null,
+              splashColor: palette.brassGold.withValues(alpha: 0.24),
+              highlightColor: palette.brassGold.withValues(alpha: 0.12),
+              child: Padding(
+                padding: EdgeInsets.all(isCompact ? 3.5 : 5.0),
+                child: Stack(
+                  children: [
+                    if (rank >= 5 && !isCompact)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Container(
+                            margin: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: suitColor.withValues(alpha: 0.14),
+                                width: 0.8,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  Align(
-                    alignment: Alignment.topLeft,
-                    child: _CornerPip(
-                      rankGlyph: rankGlyph,
-                      suitSymbol: symbol,
-                      color: suitColor,
-                      isCompact: isCompact,
-                    ),
-                  ),
-                  Center(
-                    child: Text(
-                      symbol,
-                      style: TextStyle(
-                        fontSize: isCompact ? 20 : 28,
-                        height: 1.0,
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: _CornerPip(
+                        rankGlyph: rankGlyph,
+                        suitSymbol: symbol,
                         color: suitColor,
+                        isCompact: isCompact,
                       ),
                     ),
-                  ),
-                  if (!isCompact)
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Transform.rotate(
-                        angle: math.pi,
-                        child: _CornerPip(
-                          rankGlyph: rankGlyph,
-                          suitSymbol: symbol,
+                    Center(
+                      child: Text(
+                        symbol,
+                        style: TextStyle(
+                          fontSize: isCompact ? 20 : 28,
+                          height: 1.0,
                           color: suitColor,
-                          isCompact: true,
                         ),
                       ),
                     ),
-                ],
+                    if (!isCompact)
+                      Align(
+                        alignment: Alignment.bottomRight,
+                        child: Transform.rotate(
+                          angle: math.pi,
+                          child: _CornerPip(
+                            rankGlyph: rankGlyph,
+                            suitSymbol: symbol,
+                            color: suitColor,
+                            isCompact: true,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -177,7 +188,8 @@ class PlayingCardWidget extends StatelessWidget {
       ),
     );
 
-    final semanticLabel = '$fullRank de $canonicalSuit ($effectiveShort)'
+    final semanticLabel =
+        '$fullRank de $canonicalSuit ($effectiveShort)'
         '${isPlayable ? ', playable' : ''}';
 
     return Semantics(

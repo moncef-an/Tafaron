@@ -118,7 +118,8 @@ class MatchController extends ChangeNotifier {
 
   /// Human seat (`0=North`..`3=West`), inferred from `opponent_card_counts`
   /// or remembered across `match_finished`.
-  int? get humanPosition => _matchState?.inferredHumanPosition ?? _humanPosition;
+  int? get humanPosition =>
+      _matchState?.inferredHumanPosition ?? _humanPosition;
 
   String get humanSeatName => TafaronSeat.nameOf(humanPosition ?? 0);
 

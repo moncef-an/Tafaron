@@ -274,80 +274,80 @@ class TafaronColors extends ThemeExtension<TafaronColors> {
 /// Material 3 theme builder for Tafaron (dark felt table + high-contrast light mode).
 abstract final class TafaronTheme {
   static ThemeData get darkTheme => _buildTheme(
-        colorScheme: const ColorScheme(
-          brightness: Brightness.dark,
-          primary: TafaronPalette.brassGold,
-          onPrimary: Color(0xFF141815),
-          primaryContainer: Color(0xFF423610),
-          onPrimaryContainer: Color(0xFFFBE9A6),
-          secondary: Color(0xFF3DA682),
-          onSecondary: Color(0xFF061E16),
-          secondaryContainer: Color(0xFF164F3B),
-          onSecondaryContainer: TafaronPalette.cardIvory,
-          tertiary: Color(0xFFE05A5A),
-          onTertiary: TafaronPalette.cardIvory,
-          tertiaryContainer: Color(0xFF5A1717),
-          onTertiaryContainer: Color(0xFFFFDAD6),
-          error: Color(0xFFEF6A6A),
-          onError: Color(0xFF2B0707),
-          errorContainer: Color(0xFF691818),
-          onErrorContainer: Color(0xFFFFDAD6),
-          surface: TafaronPalette.feltDeep,
-          onSurface: TafaronPalette.cardIvory,
-          surfaceContainerLowest: Color(0xFF071F17),
-          surfaceContainerLow: Color(0xFF0D3326),
-          surfaceContainer: TafaronPalette.feltPrimary,
-          surfaceContainerHigh: TafaronPalette.feltMid,
-          surfaceContainerHighest: TafaronPalette.feltElevated,
-          onSurfaceVariant: TafaronPalette.mutedOnFelt,
-          outline: TafaronPalette.feltBorder,
-          outlineVariant: Color(0xFF1B503E),
-          shadow: Color(0xFF000000),
-          scrim: Color(0xFF000000),
-          inverseSurface: TafaronPalette.cardIvory,
-          onInverseSurface: TafaronPalette.suitObsidian,
-          inversePrimary: TafaronPalette.feltPrimary,
-        ),
-        extensions: const [TafaronColors.dark],
-      );
+    colorScheme: const ColorScheme(
+      brightness: Brightness.dark,
+      primary: TafaronPalette.brassGold,
+      onPrimary: Color(0xFF141815),
+      primaryContainer: Color(0xFF423610),
+      onPrimaryContainer: Color(0xFFFBE9A6),
+      secondary: Color(0xFF3DA682),
+      onSecondary: Color(0xFF061E16),
+      secondaryContainer: Color(0xFF164F3B),
+      onSecondaryContainer: TafaronPalette.cardIvory,
+      tertiary: Color(0xFFE05A5A),
+      onTertiary: TafaronPalette.cardIvory,
+      tertiaryContainer: Color(0xFF5A1717),
+      onTertiaryContainer: Color(0xFFFFDAD6),
+      error: Color(0xFFEF6A6A),
+      onError: Color(0xFF2B0707),
+      errorContainer: Color(0xFF691818),
+      onErrorContainer: Color(0xFFFFDAD6),
+      surface: TafaronPalette.feltDeep,
+      onSurface: TafaronPalette.cardIvory,
+      surfaceContainerLowest: Color(0xFF071F17),
+      surfaceContainerLow: Color(0xFF0D3326),
+      surfaceContainer: TafaronPalette.feltPrimary,
+      surfaceContainerHigh: TafaronPalette.feltMid,
+      surfaceContainerHighest: TafaronPalette.feltElevated,
+      onSurfaceVariant: TafaronPalette.mutedOnFelt,
+      outline: TafaronPalette.feltBorder,
+      outlineVariant: Color(0xFF1B503E),
+      shadow: Color(0xFF000000),
+      scrim: Color(0xFF000000),
+      inverseSurface: TafaronPalette.cardIvory,
+      onInverseSurface: TafaronPalette.suitObsidian,
+      inversePrimary: TafaronPalette.feltPrimary,
+    ),
+    extensions: const [TafaronColors.dark],
+  );
 
   static ThemeData get lightTheme => _buildTheme(
-        colorScheme: const ColorScheme(
-          brightness: Brightness.light,
-          primary: TafaronPalette.feltPrimary,
-          onPrimary: TafaronPalette.cardIvory,
-          primaryContainer: Color(0xFFCDE7DA),
-          onPrimaryContainer: TafaronPalette.feltDeep,
-          secondary: Color(0xFF9E7B16),
-          onSecondary: TafaronPalette.cardIvory,
-          secondaryContainer: Color(0xFFF6E7B9),
-          onSecondaryContainer: Color(0xFF2D2100),
-          tertiary: TafaronPalette.suitCrimson,
-          onTertiary: TafaronPalette.cardIvory,
-          tertiaryContainer: Color(0xFFFFDAD6),
-          onTertiaryContainer: Color(0xFF410002),
-          error: TafaronPalette.suitCrimson,
-          onError: TafaronPalette.cardIvory,
-          errorContainer: Color(0xFFFFDAD6),
-          onErrorContainer: Color(0xFF410002),
-          surface: TafaronPalette.parchmentLight,
-          onSurface: TafaronPalette.inkOnLight,
-          surfaceContainerLowest: Color(0xFFFFFFFF),
-          surfaceContainerLow: TafaronPalette.cardIvory,
-          surfaceContainer: Color(0xFFEDE8DA),
-          surfaceContainerHigh: Color(0xFFE5DFCE),
-          surfaceContainerHighest: Color(0xFFDDD5C1),
-          onSurfaceVariant: TafaronPalette.mutedOnLight,
-          outline: Color(0xFF94A89D),
-          outlineVariant: Color(0xFFD5CEBE),
-          shadow: Color(0xFF000000),
-          scrim: Color(0xFF000000),
-          inverseSurface: TafaronPalette.feltDeep,
-          onInverseSurface: TafaronPalette.cardIvory,
-          inversePrimary: TafaronPalette.brassGold,
-        ),
-        extensions: const [TafaronColors.light],
-      );
+    colorScheme: const ColorScheme(
+      brightness: Brightness.light,
+      primary: TafaronPalette.feltPrimary,
+      onPrimary: TafaronPalette.cardIvory,
+      primaryContainer: Color(0xFFCDE7DA),
+      onPrimaryContainer: TafaronPalette.feltDeep,
+      secondary: Color(0xFF9E7B16),
+      onSecondary: TafaronPalette.cardIvory,
+      secondaryContainer: Color(0xFFF6E7B9),
+      onSecondaryContainer: Color(0xFF2D2100),
+      tertiary: TafaronPalette.suitCrimson,
+      onTertiary: TafaronPalette.cardIvory,
+      tertiaryContainer: Color(0xFFFFDAD6),
+      onTertiaryContainer: Color(0xFF410002),
+      error: TafaronPalette.suitCrimson,
+      onError: TafaronPalette.cardIvory,
+      errorContainer: Color(0xFFFFDAD6),
+      onErrorContainer: Color(0xFF410002),
+      surface: TafaronPalette.parchmentLight,
+      onSurface: TafaronPalette.inkOnLight,
+      surfaceContainerLowest: Color(0xFFFFFFFF),
+      surfaceContainerLow: TafaronPalette.cardIvory,
+      surfaceContainer: Color(0xFFEDE8DA),
+      surfaceContainerHigh: Color(0xFFE5DFCE),
+      surfaceContainerHighest: Color(0xFFDDD5C1),
+      onSurfaceVariant: TafaronPalette.mutedOnLight,
+      outline: Color(0xFF94A89D),
+      outlineVariant: Color(0xFFD5CEBE),
+      shadow: Color(0xFF000000),
+      scrim: Color(0xFF000000),
+      inverseSurface: TafaronPalette.feltDeep,
+      onInverseSurface: TafaronPalette.cardIvory,
+      inversePrimary: TafaronPalette.brassGold,
+    ),
+    extensions: const [TafaronColors.light],
+  );
 
   static BoxDecoration tableFeltDecoration({bool isDark = true}) {
     if (!isDark) {
@@ -355,10 +355,7 @@ abstract final class TafaronTheme {
         gradient: RadialGradient(
           center: Alignment(0, -0.15),
           radius: 1.15,
-          colors: [
-            TafaronPalette.cardIvory,
-            TafaronPalette.parchmentLight,
-          ],
+          colors: [TafaronPalette.cardIvory, TafaronPalette.parchmentLight],
         ),
       );
     }
@@ -421,8 +418,9 @@ abstract final class TafaronTheme {
       textTheme: textTheme,
       extensions: extensions,
       appBarTheme: AppBarThemeData(
-        backgroundColor:
-            isDark ? TafaronPalette.feltDeep : colorScheme.surfaceContainerLow,
+        backgroundColor: isDark
+            ? TafaronPalette.feltDeep
+            : colorScheme.surfaceContainerLow,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -474,8 +472,9 @@ abstract final class TafaronTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor:
-              isDark ? TafaronPalette.brassBright : colorScheme.primary,
+          foregroundColor: isDark
+              ? TafaronPalette.brassBright
+              : colorScheme.primary,
           side: BorderSide(
             color: isDark
                 ? TafaronPalette.brassGold.withValues(alpha: 0.6)
@@ -488,8 +487,9 @@ abstract final class TafaronTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor:
-              isDark ? TafaronPalette.brassBright : colorScheme.primary,
+          foregroundColor: isDark
+              ? TafaronPalette.brassBright
+              : colorScheme.primary,
           shape: buttonShape,
           minimumSize: const Size(44, 44),
         ),
@@ -498,7 +498,9 @@ abstract final class TafaronTheme {
         backgroundColor: colorScheme.surfaceContainerHigh,
         selectedColor: colorScheme.primaryContainer,
         side: BorderSide(color: colorScheme.outlineVariant),
-        labelStyle: textTheme.labelMedium?.copyWith(color: colorScheme.onSurface),
+        labelStyle: textTheme.labelMedium?.copyWith(
+          color: colorScheme.onSurface,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       dividerTheme: DividerThemeData(

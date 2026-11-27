@@ -40,14 +40,14 @@ class SeatBadgeWidget extends StatelessWidget {
     final Color surfaceColor = isCurrentTurn
         ? (isDark ? palette.feltSurface : theme.colorScheme.primaryContainer)
         : (isDark
-            ? palette.feltDeep.withValues(alpha: 0.88)
-            : theme.colorScheme.surfaceContainerLow);
+              ? palette.feltDeep.withValues(alpha: 0.88)
+              : theme.colorScheme.surfaceContainerLow);
 
     final Color borderColor = isCurrentTurn
         ? palette.brassGold
         : isHuman
-            ? palette.brassGold.withValues(alpha: 0.48)
-            : palette.feltBorder.withValues(alpha: isDark ? 0.9 : 0.45);
+        ? palette.brassGold.withValues(alpha: 0.48)
+        : palette.feltBorder.withValues(alpha: isDark ? 0.9 : 0.45);
 
     final Color textColor = theme.colorScheme.onSurface;
     final Color mutedText = theme.colorScheme.onSurfaceVariant;
@@ -55,8 +55,8 @@ class SeatBadgeWidget extends StatelessWidget {
     final Color scoreColor = score > 0
         ? palette.positiveScore
         : score < 0
-            ? palette.negativeScore
-            : palette.neutralScore;
+        ? palette.negativeScore
+        : palette.neutralScore;
 
     final String signedScore = score > 0 ? '+$score' : '$score';
     final String seatCode = TafaronCardVisuals.seatShortCode(seatLabel);
@@ -163,10 +163,7 @@ class SeatBadgeWidget extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _MiniCardStack(
-                  cardCount: cardCount,
-                  isCompact: isCompact,
-                ),
+                _MiniCardStack(cardCount: cardCount, isCompact: isCompact),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Row(
@@ -180,7 +177,9 @@ class SeatBadgeWidget extends StatelessWidget {
                             style: TextStyle(
                               fontSize: isCompact ? 10.5 : 11.5,
                               fontWeight: FontWeight.w700,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                               color: lastDelta! > 0
                                   ? palette.positiveScore
                                   : palette.negativeScore,
@@ -268,8 +267,8 @@ class _SeatCodePill extends StatelessWidget {
         color: isActive
             ? palette.brassGold
             : isHuman
-                ? palette.feltSurface
-                : palette.feltPrimary,
+            ? palette.feltSurface
+            : palette.feltPrimary,
         border: Border.all(
           color: isActive
               ? palette.brassBright
@@ -289,10 +288,7 @@ class _SeatCodePill extends StatelessWidget {
 }
 
 class _MiniCardStack extends StatelessWidget {
-  const _MiniCardStack({
-    required this.cardCount,
-    required this.isCompact,
-  });
+  const _MiniCardStack({required this.cardCount, required this.isCompact});
 
   final int cardCount;
   final bool isCompact;

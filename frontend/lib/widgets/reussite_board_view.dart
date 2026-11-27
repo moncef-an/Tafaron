@@ -105,50 +105,67 @@ class ReussiteBoardView extends StatelessWidget {
                     color: palette.brassGold.withValues(alpha: 0.55),
                   ),
                 ),
-                child: Text(
-                  baseSummary,
-                  style: TextStyle(
-                    fontSize: isCompact ? 11 : 12,
-                    fontWeight: FontWeight.w700,
-                    color: isDark
-                        ? palette.brassBright
-                        : theme.colorScheme.onSecondaryContainer,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: Text(
+                    baseSummary,
+                    key: ValueKey<String>(baseSummary),
+                    style: TextStyle(
+                      fontSize: isCompact ? 11 : 12,
+                      fontWeight: FontWeight.w700,
+                      color: isDark
+                          ? palette.brassBright
+                          : theme.colorScheme.onSecondaryContainer,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          if (finisherLabels.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (int i = 0; i < finisherLabels.length; i++)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.positiveScore.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: palette.positiveScore.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Text(
-                      '${i + 1}. ${finisherLabels[i]}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: palette.positiveScore,
-                      ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topLeft,
+            child: finisherLabels.isEmpty
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (int i = 0; i < finisherLabels.length; i++)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.positiveScore.withValues(
+                                alpha: 0.15,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: palette.positiveScore.withValues(
+                                  alpha: 0.45,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              '${i + 1}. ${finisherLabels[i]}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: palette.positiveScore,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ],
+          ),
           SizedBox(height: isCompact ? 8 : 10),
           _RankHeaderRow(
             baseRank: isOpened ? baseRank : 0,
@@ -207,10 +224,7 @@ class ReussiteBoardView extends StatelessWidget {
 }
 
 class _RankHeaderRow extends StatelessWidget {
-  const _RankHeaderRow({
-    required this.baseRank,
-    required this.isCompact,
-  });
+  const _RankHeaderRow({required this.baseRank, required this.isCompact});
 
   final int baseRank;
   final bool isCompact;
@@ -232,8 +246,9 @@ class _RankHeaderRow extends StatelessWidget {
                 TafaronCardVisuals.shortRank(rank),
                 style: TextStyle(
                   fontSize: isCompact ? 10 : 11,
-                  fontWeight:
-                      rank == baseRank ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: rank == baseRank
+                      ? FontWeight.w800
+                      : FontWeight.w600,
                   color: rank == baseRank
                       ? palette.brassBright
                       : theme.colorScheme.onSurfaceVariant,
@@ -276,7 +291,9 @@ class _SuitLadderRow extends StatelessWidget {
 
     return Row(
       children: [
-        Container(
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
           width: labelColWidth,
           height: isCompact ? 32 : 38,
           alignment: Alignment.center,
@@ -332,16 +349,20 @@ class _SuitLadderRow extends StatelessWidget {
 
     final bool isPlaced =
         lane.isOpen && rank >= lane.lowRank && rank <= lane.highRank;
-    final bool isNextExtension = lane.isOpen &&
-        (rank == lane.lowRank - 1 || rank == lane.highRank + 1);
+    final bool isNextExtension =
+        lane.isOpen && (rank == lane.lowRank - 1 || rank == lane.highRank + 1);
     final bool isSuitOpener = !lane.isOpen && boardOpened && rank == baseRank;
     final bool isValidTarget = isNextExtension || isSuitOpener;
     final bool isPlayableFromHand =
         playableShortCards.contains(shortKey) && !isPlaced;
     final bool isBaseColumn = boardOpened && rank == baseRank;
 
+    final Widget slotChild;
     if (isPlaced) {
-      return Container(
+      slotChild = AnimatedContainer(
+        key: ValueKey<String>('placed_${canonicalSuit}_$rank'),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         height: slotHeight,
         decoration: BoxDecoration(
           color: palette.cardIvory,
@@ -387,55 +408,77 @@ class _SuitLadderRow extends StatelessWidget {
           ),
         ),
       );
-    }
-
-    final slotBox = Container(
-      height: slotHeight,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: isPlayableFromHand
-            ? palette.brassGold.withValues(alpha: 0.24)
-            : isValidTarget
-                ? palette.brassGold.withValues(alpha: 0.1)
-                : isDark
-                    ? Colors.black.withValues(alpha: 0.22)
-                    : theme.colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.65,
-                      ),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
+    } else {
+      final slotBox = AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        height: slotHeight,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
           color: isPlayableFromHand
-              ? palette.brassBright
+              ? palette.brassGold.withValues(alpha: 0.24)
               : isValidTarget
-                  ? palette.brassGold.withValues(alpha: 0.62)
-                  : isBaseColumn
-                      ? palette.brassGold.withValues(alpha: 0.28)
-                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
-          width: isPlayableFromHand ? 1.6 : 1.0,
+              ? palette.brassGold.withValues(alpha: 0.1)
+              : isDark
+              ? Colors.black.withValues(alpha: 0.22)
+              : theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.65,
+                ),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isPlayableFromHand
+                ? palette.brassBright
+                : isValidTarget
+                ? palette.brassGold.withValues(alpha: 0.62)
+                : isBaseColumn
+                ? palette.brassGold.withValues(alpha: 0.28)
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+            width: isPlayableFromHand ? 1.6 : 1.0,
+          ),
         ),
-      ),
-      child: Text(
-        shortRank,
-        style: TextStyle(
-          fontSize: isCompact ? 10 : 11,
-          fontWeight:
-              isValidTarget || isPlayableFromHand ? FontWeight.w700 : FontWeight.w500,
-          color: isPlayableFromHand
-              ? (isDark ? palette.brassBright : theme.colorScheme.onSurface)
-              : isValidTarget
-                  ? palette.brassGold
-                  : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.42),
+        child: Text(
+          shortRank,
+          style: TextStyle(
+            fontSize: isCompact ? 10 : 11,
+            fontWeight: isValidTarget || isPlayableFromHand
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: isPlayableFromHand
+                ? (isDark ? palette.brassBright : theme.colorScheme.onSurface)
+                : isValidTarget
+                ? palette.brassGold
+                : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.42),
+          ),
         ),
-      ),
-    );
+      );
 
-    if (onSlotTap != null && (isValidTarget || isPlayableFromHand)) {
-      return InkWell(
-        onTap: () => onSlotTap!(canonicalSuit, rank),
-        borderRadius: BorderRadius.circular(6),
-        child: slotBox,
+      slotChild = KeyedSubtree(
+        key: ValueKey<String>('empty_${canonicalSuit}_$rank'),
+        child: (onSlotTap != null && (isValidTarget || isPlayableFromHand))
+            ? InkWell(
+                onTap: () => onSlotTap!(canonicalSuit, rank),
+                borderRadius: BorderRadius.circular(6),
+                child: slotBox,
+              )
+            : slotBox,
       );
     }
-    return slotBox;
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      reverseDuration: const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, animation) {
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.82, end: 1.0).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: slotChild,
+    );
   }
 }
