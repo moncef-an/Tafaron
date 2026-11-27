@@ -85,22 +85,46 @@ class GameTableScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (controller.isDealFinished)
-                    _DealFinishedOverlay(
-                      controller: controller,
-                      state: state,
-                      humanPos: humanPos,
-                      nameOfSeat: (pos) =>
-                          _displayNameForSeat(pos, state, humanPos),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: !controller.isDealFinished,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: controller.isDealFinished
+                            ? _DealFinishedOverlay(
+                                key: const ValueKey<String>('deal_overlay'),
+                                controller: controller,
+                                state: state,
+                                humanPos: humanPos,
+                                nameOfSeat: (pos) =>
+                                    _displayNameForSeat(pos, state, humanPos),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ),
-                  if (controller.isMatchFinished)
-                    _MatchFinishedOverlay(
-                      controller: controller,
-                      state: state,
-                      humanPos: humanPos,
-                      onPlayAgain: onPlayAgain,
-                      onOpenStats: () => _openStats(context),
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: !controller.isMatchFinished,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 240),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: controller.isMatchFinished
+                            ? _MatchFinishedOverlay(
+                                key: const ValueKey<String>('match_overlay'),
+                                controller: controller,
+                                state: state,
+                                humanPos: humanPos,
+                                onPlayAgain: onPlayAgain,
+                                onOpenStats: () => _openStats(context),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ),
+                  ),
                   if (error != null)
                     Positioned(
                       top: 8,
@@ -639,44 +663,53 @@ class _CenterArena extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Widget phaseChild;
     if (controller.canHumanSelectContract) {
-      return _ContractPickerPanel(
+      phaseChild = _ContractPickerPanel(
+        key: const ValueKey<String>('phase_picker'),
         controller: controller,
         state: state,
         isCompact: isCompact,
       );
-    }
-
-    if (state.isWaitingContract) {
-      return _StatusCard(
+    } else if (state.isWaitingContract) {
+      phaseChild = _StatusCard(
+        key: const ValueKey<String>('phase_waiting'),
         icon: Icons.hourglass_bottom_rounded,
         title: 'Selecting Contract',
         subtitle:
             '${nameOfSeat(state.announcer)} is choosing from ${state.unplayedContracts.length} remaining contracts.',
       );
-    }
-
-    if (controller.isReussite) {
-      return _ReussiteArena(
+    } else if (controller.isReussite) {
+      phaseChild = _ReussiteArena(
+        key: const ValueKey<String>('phase_reussite'),
         controller: controller,
         state: state,
         isCompact: isCompact,
         nameOfSeat: nameOfSeat,
       );
+    } else {
+      phaseChild = _TrickArena(
+        key: const ValueKey<String>('phase_trick'),
+        controller: controller,
+        state: state,
+        order: order,
+        isCompact: isCompact,
+        nameOfSeat: nameOfSeat,
+      );
     }
 
-    return _TrickArena(
-      controller: controller,
-      state: state,
-      order: order,
-      isCompact: isCompact,
-      nameOfSeat: nameOfSeat,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: phaseChild,
     );
   }
 }
 
 class _ContractPickerPanel extends StatelessWidget {
   const _ContractPickerPanel({
+    super.key,
     required this.controller,
     required this.state,
     required this.isCompact,
@@ -874,6 +907,7 @@ class _ContractChoiceButton extends StatelessWidget {
 
 class _ReussiteArena extends StatelessWidget {
   const _ReussiteArena({
+    super.key,
     required this.controller,
     required this.state,
     required this.isCompact,
@@ -959,6 +993,7 @@ class _ReussiteArena extends StatelessWidget {
 
 class _TrickArena extends StatelessWidget {
   const _TrickArena({
+    super.key,
     required this.controller,
     required this.state,
     required this.order,
@@ -995,24 +1030,28 @@ class _TrickArena extends StatelessWidget {
       trickCard: cardForSeat(order[0]),
       isCompact: isCompact,
       isMuted: showingLastTrick,
+      enterOffset: const Offset(0, 0.32),
     );
     final rightSlot = _TrickCardSlot(
       seatName: nameOfSeat(order[1]),
       trickCard: cardForSeat(order[1]),
       isCompact: isCompact,
       isMuted: showingLastTrick,
+      enterOffset: const Offset(0.32, 0),
     );
     final topSlot = _TrickCardSlot(
       seatName: nameOfSeat(order[2]),
       trickCard: cardForSeat(order[2]),
       isCompact: isCompact,
       isMuted: showingLastTrick,
+      enterOffset: const Offset(0, -0.32),
     );
     final leftSlot = _TrickCardSlot(
       seatName: nameOfSeat(order[3]),
       trickCard: cardForSeat(order[3]),
       isCompact: isCompact,
       isMuted: showingLastTrick,
+      enterOffset: const Offset(-0.32, 0),
     );
 
     final lastWinner = controller.lastCompletedTrickWinner;
@@ -1020,28 +1059,38 @@ class _TrickArena extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showingLastTrick)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: palette.brassGold.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: palette.brassGold.withValues(alpha: 0.5),
-              ),
-            ),
-            child: Text(
-              lastWinner != null
-                  ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
-                  : 'Last Completed Trick',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: palette.brassBright,
-              ),
-            ),
-          ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: showingLastTrick
+              ? Container(
+                  key: ValueKey<String>('last_trick_${lastWinner ?? -1}'),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.brassGold.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: palette.brassGold.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    lastWinner != null
+                        ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
+                        : 'Last Completed Trick',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.brassBright,
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
         topSlot,
         SizedBox(height: isCompact ? 6 : 10),
         Row(
@@ -1078,12 +1127,14 @@ class _TrickCardSlot extends StatelessWidget {
     required this.trickCard,
     required this.isCompact,
     required this.isMuted,
+    this.enterOffset = Offset.zero,
   });
 
   final String seatName;
   final TrickCardModel? trickCard;
   final bool isCompact;
   final bool isMuted;
+  final Offset enterOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -1091,49 +1142,78 @@ class _TrickCardSlot extends StatelessWidget {
     final w = isCompact ? 50.0 : 62.0;
     final h = isCompact ? 72.0 : 90.0;
 
-    if (trickCard != null) {
-      return Opacity(
-        opacity: isMuted ? 0.78 : 1.0,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PlayingCardWidget(
-              suit: trickCard!.card.suit,
-              rank: trickCard!.card.rank,
-              rankName: trickCard!.card.effectiveRankName,
-              shortLabel: trickCard!.card.effectiveShort,
-              isCompact: isCompact,
-              width: w,
-              height: h,
+    final Widget slotChild = trickCard != null
+        ? AnimatedOpacity(
+            key: ValueKey<String>(
+              'trick_card_${trickCard!.position}_${trickCard!.card.effectiveShort}',
             ),
-          ],
-        ),
-      );
-    }
+            duration: const Duration(milliseconds: 200),
+            opacity: isMuted ? 0.78 : 1.0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PlayingCardWidget(
+                  suit: trickCard!.card.suit,
+                  rank: trickCard!.card.rank,
+                  rankName: trickCard!.card.effectiveRankName,
+                  shortLabel: trickCard!.card.effectiveShort,
+                  isCompact: isCompact,
+                  width: w,
+                  height: h,
+                ),
+              ],
+            ),
+          )
+        : Container(
+            key: ValueKey<String>('trick_empty_$seatName'),
+            width: w,
+            height: h,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(isCompact ? 8 : 11),
+              border: Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+              ),
+            ),
+            child: Text(
+              seatName.isNotEmpty ? seatName[0].toUpperCase() : '·',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant.withValues(
+                  alpha: 0.45,
+                ),
+              ),
+            ),
+          );
 
-    return Container(
-      width: w,
-      height: h,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(isCompact ? 8 : 11),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Text(
-        seatName.isNotEmpty ? seatName[0].toUpperCase() : '·',
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-        ),
-      ),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      reverseDuration: const Duration(milliseconds: 170),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: enterOffset,
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: slotChild,
     );
   }
 }
 
 class _StatusCard extends StatelessWidget {
   const _StatusCard({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -1254,19 +1334,23 @@ class _HumanHandTray extends StatelessWidget {
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(top: 14, bottom: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < sortedHand.length; i++) ...[
-                        _buildHandCard(
-                          card: sortedHand[i],
-                          isActivePlayTurn: isActivePlayTurn,
-                          isCompactCards: isCompactCards,
-                        ),
-                        if (i < sortedHand.length - 1)
-                          SizedBox(width: isCompactCards ? 5 : 8),
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < sortedHand.length; i++) ...[
+                          _buildHandCard(
+                            card: sortedHand[i],
+                            isActivePlayTurn: isActivePlayTurn,
+                            isCompactCards: isCompactCards,
+                          ),
+                          if (i < sortedHand.length - 1)
+                            SizedBox(width: isCompactCards ? 5 : 8),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
             ],
@@ -1302,6 +1386,7 @@ class _HumanHandTray extends StatelessWidget {
 
 class _DealFinishedOverlay extends StatelessWidget {
   const _DealFinishedOverlay({
+    super.key,
     required this.controller,
     required this.state,
     required this.humanPos,
@@ -1320,10 +1405,9 @@ class _DealFinishedOverlay extends StatelessWidget {
     final deltas = controller.currentDealScoreDelta ?? const <String, int>{};
     final isLastDeal = state.currentDeal >= state.totalDeals;
 
-    return Positioned.fill(
-      child: ColoredBox(
-        color: Colors.black.withValues(alpha: 0.65),
-        child: Center(
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.65),
+      child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
@@ -1413,8 +1497,7 @@ class _DealFinishedOverlay extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -1486,6 +1569,7 @@ class _DealScoreRow extends StatelessWidget {
 
 class _MatchFinishedOverlay extends StatelessWidget {
   const _MatchFinishedOverlay({
+    super.key,
     required this.controller,
     required this.state,
     required this.humanPos,
@@ -1505,10 +1589,9 @@ class _MatchFinishedOverlay extends StatelessWidget {
     final palette = TafaronColors.of(context);
     final winner = state.winner;
 
-    return Positioned.fill(
-      child: ColoredBox(
-        color: Colors.black.withValues(alpha: 0.72),
-        child: Center(
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.72),
+      child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
@@ -1652,7 +1735,6 @@ class _MatchFinishedOverlay extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
