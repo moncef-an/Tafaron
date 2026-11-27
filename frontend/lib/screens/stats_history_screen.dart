@@ -163,7 +163,7 @@ class _StatsTab extends StatelessWidget {
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final item = stats[index];
-        final winPct = (item.winRate * 100).toStringAsFixed(0);
+        final winPct = item.winRate.clamp(0.0, 100.0).toStringAsFixed(0);
         return Card(
           child: Padding(
             padding: const EdgeInsets.all(16),

@@ -557,7 +557,7 @@ void main() {
             'category_label': 'Offline · Player Bots',
             'matches_played': 4,
             'matches_won': 3,
-            'win_rate': 0.75,
+            'win_rate': 75.0,
             'deals_played': 24,
             'total_points': 180,
             'best_score': 120,
