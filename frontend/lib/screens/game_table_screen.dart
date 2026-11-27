@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/tafaron_models.dart';
@@ -9,8 +12,20 @@ import '../widgets/seat_badge.dart';
 import 'rules_screen.dart';
 import 'stats_history_screen.dart';
 
+class _FlyingCardItem {
+  const _FlyingCardItem({
+    required this.card,
+    required this.start,
+    required this.end,
+  });
+
+  final CardModel card;
+  final Offset start;
+  final Offset end;
+}
+
 /// Main emerald-felt card table screen for active Tafaron gameplay.
-class GameTableScreen extends StatelessWidget {
+class GameTableScreen extends StatefulWidget {
   const GameTableScreen({
     super.key,
     required this.controller,
@@ -23,9 +38,394 @@ class GameTableScreen extends StatelessWidget {
   final Future<void> Function()? onPlayAgain;
 
   @override
+  State<GameTableScreen> createState() => _GameTableScreenState();
+}
+
+class _GameTableScreenState extends State<GameTableScreen>
+    with TickerProviderStateMixin {
+  final GlobalKey _tableStackKey = GlobalKey();
+  final Map<int, GlobalKey> _seatKeys = <int, GlobalKey>{
+    0: GlobalKey(),
+    1: GlobalKey(),
+    2: GlobalKey(),
+    3: GlobalKey(),
+  };
+  final Map<int, GlobalKey> _slotKeys = <int, GlobalKey>{
+    0: GlobalKey(),
+    1: GlobalKey(),
+    2: GlobalKey(),
+    3: GlobalKey(),
+  };
+  final Map<String, GlobalKey> _handCardWrapKeys = <String, GlobalKey>{};
+
+  late final AnimationController _flightController;
+
+  MatchStateModel? _prevObservedState;
+  List<TrickCardModel> _displayedTrick = const <TrickCardModel>[];
+  List<_FlyingCardItem> _flyingCards = const <_FlyingCardItem>[];
+  bool _isGatherFlight = false;
+  int? _collectingWinnerSeat;
+  bool _isChoreographing = false;
+  int _choreographyEpoch = 0;
+
+  CardModel? _lastTappedHumanCard;
+  Offset? _lastTappedHumanCardCenter;
+
+  @override
+  void initState() {
+    super.initState();
+    _flightController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+    _prevObservedState = widget.controller.matchState;
+    _displayedTrick = List<TrickCardModel>.of(
+      _prevObservedState?.currentTrick ?? const <TrickCardModel>[],
+    );
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant GameTableScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _cancelChoreography(syncToState: widget.controller.matchState);
+      _prevObservedState = widget.controller.matchState;
+    }
+  }
+
+  @override
+  void dispose() {
+    _choreographyEpoch++;
+    widget.controller.removeListener(_onControllerChanged);
+    _flightController.dispose();
+    super.dispose();
+  }
+
+  void _cancelChoreography({MatchStateModel? syncToState}) {
+    _choreographyEpoch++;
+    _flightController.stop();
+    _flyingCards = const <_FlyingCardItem>[];
+    _isGatherFlight = false;
+    _collectingWinnerSeat = null;
+    _isChoreographing = false;
+    _lastTappedHumanCard = null;
+    _lastTappedHumanCardCenter = null;
+    if (syncToState != null) {
+      _displayedTrick = List<TrickCardModel>.of(syncToState.currentTrick);
+    }
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final nextState = widget.controller.matchState;
+    if (nextState == null) {
+      setState(() {
+        _cancelChoreography();
+        _displayedTrick = const <TrickCardModel>[];
+        _prevObservedState = null;
+      });
+      return;
+    }
+
+    final prevState = _prevObservedState;
+    if (identical(prevState, nextState)) {
+      return;
+    }
+    _prevObservedState = nextState;
+
+    if (prevState == null ||
+        prevState.matchId != nextState.matchId ||
+        prevState.currentDeal != nextState.currentDeal ||
+        nextState.activeContract?.slug == TafaronContract.reussite.slug) {
+      setState(() {
+        _cancelChoreography(syncToState: nextState);
+      });
+      return;
+    }
+
+    final humanPos =
+        widget.controller.humanPosition ??
+        nextState.inferredHumanPosition ??
+        prevState.inferredHumanPosition ??
+        TafaronSeat.north;
+
+    final humanPlayed = _resolveHumanPlayedCard(prevState, nextState);
+    final tappedCenter =
+        (humanPlayed != null &&
+            _lastTappedHumanCard != null &&
+            _lastTappedHumanCard!.sameCard(humanPlayed))
+        ? _lastTappedHumanCardCenter
+        : null;
+    _lastTappedHumanCard = null;
+    _lastTappedHumanCardCenter = null;
+
+    final botPlays = widget.controller.recentBotEvents
+        .where((e) => e.isCardPlayed && e.card != null)
+        .toList();
+
+    if (humanPlayed == null && botPlays.isEmpty) {
+      setState(() {
+        _cancelChoreography(syncToState: nextState);
+      });
+      return;
+    }
+
+    final epoch = ++_choreographyEpoch;
+    _flightController.stop();
+    unawaited(
+      _runTrickChoreography(
+        epoch: epoch,
+        prevState: prevState,
+        nextState: nextState,
+        humanPos: humanPos,
+        humanPlayed: humanPlayed,
+        humanStartCenter: tappedCenter,
+        botPlays: botPlays,
+      ),
+    );
+  }
+
+  CardModel? _resolveHumanPlayedCard(
+    MatchStateModel prevState,
+    MatchStateModel nextState,
+  ) {
+    if (prevState.humanHand.length != nextState.humanHand.length + 1) {
+      return null;
+    }
+    for (final prevCard in prevState.humanHand) {
+      final stillInHand = nextState.humanHand.any(
+        (nextCard) => prevCard.sameCard(nextCard),
+      );
+      if (!stillInHand) {
+        return prevCard;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _runTrickChoreography({
+    required int epoch,
+    required MatchStateModel prevState,
+    required MatchStateModel nextState,
+    required int humanPos,
+    required CardModel? humanPlayed,
+    required Offset? humanStartCenter,
+    required List<BotEventModel> botPlays,
+  }) async {
+    final workingTrick = List<TrickCardModel>.from(prevState.currentTrick);
+
+    setState(() {
+      _isChoreographing = true;
+      _collectingWinnerSeat = null;
+      _flyingCards = const <_FlyingCardItem>[];
+      _isGatherFlight = false;
+      _displayedTrick = List<TrickCardModel>.of(workingTrick);
+    });
+
+    Future<bool> animateCardPlay(
+      TrickCardModel entry,
+      Offset startCenter,
+    ) async {
+      if (epoch != _choreographyEpoch || !mounted) return false;
+      final endCenter =
+          _centerOfKey(_slotKeys[entry.position]!) ??
+          _fallbackSlotCenter(entry.position, humanPos);
+
+      setState(() {
+        _isGatherFlight = false;
+        _flyingCards = <_FlyingCardItem>[
+          _FlyingCardItem(card: entry.card, start: startCenter, end: endCenter),
+        ];
+      });
+
+      _flightController.duration = const Duration(milliseconds: 280);
+      try {
+        await _flightController.forward(from: 0.0);
+      } catch (_) {
+        return false;
+      }
+      if (epoch != _choreographyEpoch || !mounted) return false;
+
+      workingTrick.add(entry);
+      setState(() {
+        _flyingCards = const <_FlyingCardItem>[];
+        _displayedTrick = List<TrickCardModel>.of(workingTrick);
+      });
+
+      if (workingTrick.length == 4) {
+        final winner = _computeTrickWinner(workingTrick);
+        setState(() {
+          _collectingWinnerSeat = winner;
+        });
+
+        await Future<void>.delayed(const Duration(milliseconds: 480));
+        if (epoch != _choreographyEpoch || !mounted) return false;
+
+        final winnerCenter =
+            _centerOfKey(_seatKeys[winner]!) ??
+            _fallbackSeatCenter(winner, humanPos);
+
+        final gatherItems = <_FlyingCardItem>[
+          for (final t in workingTrick)
+            _FlyingCardItem(
+              card: t.card,
+              start:
+                  _centerOfKey(_slotKeys[t.position]!) ??
+                  _fallbackSlotCenter(t.position, humanPos),
+              end: winnerCenter,
+            ),
+        ];
+
+        workingTrick.clear();
+        setState(() {
+          _displayedTrick = const <TrickCardModel>[];
+          _isGatherFlight = true;
+          _flyingCards = gatherItems;
+        });
+
+        _flightController.duration = const Duration(milliseconds: 380);
+        try {
+          await _flightController.forward(from: 0.0);
+        } catch (_) {
+          return false;
+        }
+        if (epoch != _choreographyEpoch || !mounted) return false;
+
+        setState(() {
+          _flyingCards = const <_FlyingCardItem>[];
+          _isGatherFlight = false;
+          _collectingWinnerSeat = null;
+        });
+      }
+
+      return true;
+    }
+
+    if (humanPlayed != null) {
+      final start =
+          humanStartCenter ??
+          _centerOfKey(_seatKeys[humanPos]!) ??
+          _fallbackSeatCenter(humanPos, humanPos);
+      final ok = await animateCardPlay(
+        TrickCardModel(
+          position: humanPos,
+          player: TafaronSeat.nameOf(humanPos),
+          card: humanPlayed,
+        ),
+        start,
+      );
+      if (!ok) return;
+    }
+
+    for (final evt in botPlays) {
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      if (epoch != _choreographyEpoch || !mounted) return;
+      final start =
+          _centerOfKey(_seatKeys[evt.position]!) ??
+          _fallbackSeatCenter(evt.position, humanPos);
+      final ok = await animateCardPlay(
+        TrickCardModel(
+          position: evt.position,
+          player: evt.playerName.isNotEmpty
+              ? evt.playerName
+              : TafaronSeat.nameOf(evt.position),
+          card: evt.card!,
+        ),
+        start,
+      );
+      if (!ok) return;
+    }
+
+    if (epoch == _choreographyEpoch && mounted) {
+      setState(() {
+        _displayedTrick = List<TrickCardModel>.of(nextState.currentTrick);
+        _flyingCards = const <_FlyingCardItem>[];
+        _isGatherFlight = false;
+        _collectingWinnerSeat = null;
+        _isChoreographing = false;
+      });
+    }
+  }
+
+  int _computeTrickWinner(List<TrickCardModel> trick) {
+    final leadSuit = TafaronSuit.canonical(trick.first.card.suit);
+    var winner = trick.first.position;
+    var bestRank = trick.first.card.rank;
+    for (var i = 1; i < trick.length; i++) {
+      final entry = trick[i];
+      if (TafaronSuit.canonical(entry.card.suit) == leadSuit &&
+          entry.card.rank > bestRank) {
+        bestRank = entry.card.rank;
+        winner = entry.position;
+      }
+    }
+    return winner;
+  }
+
+  Offset? _centerOfKey(GlobalKey key) {
+    final stackBox =
+        _tableStackKey.currentContext?.findRenderObject() as RenderBox?;
+    final targetBox = key.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null ||
+        targetBox == null ||
+        !stackBox.hasSize ||
+        !targetBox.hasSize) {
+      return null;
+    }
+    final globalCenter = targetBox.localToGlobal(
+      targetBox.size.center(Offset.zero),
+    );
+    return stackBox.globalToLocal(globalCenter);
+  }
+
+  Offset _fallbackSeatCenter(int seat, int humanPos) {
+    final stackBox =
+        _tableStackKey.currentContext?.findRenderObject() as RenderBox?;
+    final size = (stackBox != null && stackBox.hasSize)
+        ? stackBox.size
+        : const Size(800, 600);
+    final rel = (seat - humanPos + 4) % 4;
+    return switch (rel) {
+      0 => Offset(size.width * 0.5, size.height * 0.84),
+      1 => Offset(size.width * 0.84, size.height * 0.44),
+      2 => Offset(size.width * 0.5, size.height * 0.16),
+      _ => Offset(size.width * 0.16, size.height * 0.44),
+    };
+  }
+
+  Offset _fallbackSlotCenter(int seat, int humanPos) {
+    final stackBox =
+        _tableStackKey.currentContext?.findRenderObject() as RenderBox?;
+    final size = (stackBox != null && stackBox.hasSize)
+        ? stackBox.size
+        : const Size(800, 600);
+    final rel = (seat - humanPos + 4) % 4;
+    return switch (rel) {
+      0 => Offset(size.width * 0.5, size.height * 0.54),
+      1 => Offset(size.width * 0.62, size.height * 0.44),
+      2 => Offset(size.width * 0.5, size.height * 0.34),
+      _ => Offset(size.width * 0.38, size.height * 0.44),
+    };
+  }
+
+  void _handleHumanCardTap(CardModel card) {
+    if (_isChoreographing || widget.controller.isBusy) {
+      return;
+    }
+    final wrapKey = _handCardWrapKeys[card.effectiveShort];
+    _lastTappedHumanCard = card;
+    _lastTappedHumanCardCenter = wrapKey != null ? _centerOfKey(wrapKey) : null;
+    unawaited(widget.controller.playCard(card));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final controller = widget.controller;
 
     return AnimatedBuilder(
       animation: controller,
@@ -40,12 +440,17 @@ class GameTableScreen extends StatelessWidget {
         final humanPos = controller.humanPosition ?? TafaronSeat.north;
         final order = TafaronSeat.relativeOrder(humanPos);
         final error = controller.errorMessage;
+        final showDealFinished =
+            controller.isDealFinished && !_isChoreographing;
+        final showMatchFinished =
+            controller.isMatchFinished && !_isChoreographing;
 
         return Scaffold(
           body: DecoratedBox(
             decoration: TafaronTheme.tableFeltDecoration(isDark: isDark),
             child: SafeArea(
               child: Stack(
+                key: _tableStackKey,
                 children: [
                   Column(
                     children: [
@@ -82,17 +487,82 @@ class GameTableScreen extends StatelessWidget {
                           state,
                           humanPos,
                         ),
+                        seatBadgeKey: _seatKeys[humanPos],
+                        handCardWrapKeys: _handCardWrapKeys,
+                        isInteractionLocked: _isChoreographing,
+                        onPlayCard: _handleHumanCardTap,
                       ),
                     ],
                   ),
+                  if (_flyingCards.isNotEmpty)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: AnimatedBuilder(
+                          animation: _flightController,
+                          builder: (context, _) {
+                            final curve = _isGatherFlight
+                                ? Curves.easeInOutCubic
+                                : Curves.easeOutCubic;
+                            final t = curve.transform(_flightController.value);
+                            final scale = _isGatherFlight
+                                ? (lerpDouble(1.0, 0.36, t) ?? 1.0)
+                                : 1.0;
+                            final opacity = _isGatherFlight
+                                ? (t > 0.72
+                                      ? ((1.0 - t) / 0.28).clamp(0.0, 1.0)
+                                      : 1.0)
+                                : 1.0;
+                            const cardW = 58.0;
+                            const cardH = 84.0;
+                            return Stack(
+                              children: [
+                                for (final item in _flyingCards)
+                                  Positioned(
+                                    left:
+                                        (Offset.lerp(
+                                              item.start,
+                                              item.end,
+                                              t,
+                                            )?.dx ??
+                                            item.end.dx) -
+                                        cardW / 2,
+                                    top:
+                                        (Offset.lerp(
+                                              item.start,
+                                              item.end,
+                                              t,
+                                            )?.dy ??
+                                            item.end.dy) -
+                                        cardH / 2,
+                                    child: Transform.scale(
+                                      scale: scale,
+                                      child: Opacity(
+                                        opacity: opacity,
+                                        child: PlayingCardWidget(
+                                          suit: item.card.suit,
+                                          rank: item.card.rank,
+                                          rankName: item.card.effectiveRankName,
+                                          shortLabel: item.card.effectiveShort,
+                                          width: cardW,
+                                          height: cardH,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                   Positioned.fill(
                     child: IgnorePointer(
-                      ignoring: !controller.isDealFinished,
+                      ignoring: !showDealFinished,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
-                        child: controller.isDealFinished
+                        child: showDealFinished
                             ? _DealFinishedOverlay(
                                 key: const ValueKey<String>('deal_overlay'),
                                 controller: controller,
@@ -107,18 +577,18 @@ class GameTableScreen extends StatelessWidget {
                   ),
                   Positioned.fill(
                     child: IgnorePointer(
-                      ignoring: !controller.isMatchFinished,
+                      ignoring: !showMatchFinished,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 240),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
-                        child: controller.isMatchFinished
+                        child: showMatchFinished
                             ? _MatchFinishedOverlay(
                                 key: const ValueKey<String>('match_overlay'),
                                 controller: controller,
                                 state: state,
                                 humanPos: humanPos,
-                                onPlayAgain: onPlayAgain,
+                                onPlayAgain: widget.onPlayAgain,
                                 onOpenStats: () => _openStats(context),
                               )
                             : const SizedBox.shrink(),
@@ -156,31 +626,37 @@ class GameTableScreen extends StatelessWidget {
     final topSeat = order[2];
     final leftSeat = order[3];
 
-    final dealDeltas = controller.currentDealScoreDelta;
+    final dealDeltas = widget.controller.currentDealScoreDelta;
     Widget buildBadge(int seat, {bool compact = false}) {
-      return SeatBadgeWidget(
-        key: Key('seat_badge_$seat'),
-        playerName: _displayNameForSeat(seat, state, humanPos),
-        seatLabel: TafaronSeat.nameOf(seat),
-        cardCount: _cardCountForSeat(seat, state, humanPos),
-        isAnnouncer: state.announcer == seat,
-        isCurrentTurn:
-            (state.isPlayingDeal || state.isWaitingContract) &&
-            state.currentTurn == seat,
-        isHuman: seat == humanPos,
-        score: state.scoreForSeat(seat),
-        isCompact: compact,
-        statusText: _statusTextForSeat(seat, state),
-        lastDelta: dealDeltas?[TafaronSeat.nameOf(seat)],
+      return KeyedSubtree(
+        key: _seatKeys[seat],
+        child: SeatBadgeWidget(
+          key: Key('seat_badge_$seat'),
+          playerName: _displayNameForSeat(seat, state, humanPos),
+          seatLabel: TafaronSeat.nameOf(seat),
+          cardCount: _cardCountForSeat(seat, state, humanPos),
+          isAnnouncer: state.announcer == seat,
+          isCurrentTurn:
+              (state.isPlayingDeal || state.isWaitingContract) &&
+              state.currentTurn == seat,
+          isHuman: seat == humanPos,
+          score: state.scoreForSeat(seat),
+          isCompact: compact,
+          statusText: _statusTextForSeat(seat, state),
+          lastDelta: dealDeltas?[TafaronSeat.nameOf(seat)],
+        ),
       );
     }
 
     final centerArena = _CenterArena(
-      controller: controller,
+      controller: widget.controller,
       state: state,
       order: order,
       isCompact: isCompact,
       nameOfSeat: (pos) => _displayNameForSeat(pos, state, humanPos),
+      displayedTrick: _isChoreographing ? _displayedTrick : null,
+      collectingWinnerSeat: _collectingWinnerSeat,
+      slotKeys: _slotKeys,
     );
 
     if (isWide) {
@@ -237,15 +713,15 @@ class GameTableScreen extends StatelessWidget {
   }
 
   String _displayNameForSeat(int seat, MatchStateModel state, int humanPos) {
-    if (seat == humanPos && humanPlayerName.trim().isNotEmpty) {
-      return humanPlayerName.trim();
+    if (seat == humanPos && widget.humanPlayerName.trim().isNotEmpty) {
+      return widget.humanPlayerName.trim();
     }
     for (final rank in state.rankings) {
       if (rank.position == seat && rank.playerName.trim().isNotEmpty) {
         return rank.playerName.trim();
       }
     }
-    for (final evt in controller.recentBotEvents) {
+    for (final evt in widget.controller.recentBotEvents) {
       if (evt.position == seat && evt.playerName.trim().isNotEmpty) {
         return evt.playerName.trim();
       }
@@ -266,7 +742,7 @@ class GameTableScreen extends StatelessWidget {
     if (finishIdx == 0) return '1st Out (+200)';
     if (finishIdx == 1) return '2nd Out (+120)';
 
-    for (final evt in controller.recentBotEvents.reversed) {
+    for (final evt in widget.controller.recentBotEvents.reversed) {
       if (evt.position == seat) {
         if (evt.isPass) return 'Passed';
         if (evt.action == 'contract_selected' && evt.contract != null) {
@@ -281,7 +757,7 @@ class GameTableScreen extends StatelessWidget {
   void _openRules(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => RulesScreen(controller: controller),
+        builder: (_) => RulesScreen(controller: widget.controller),
       ),
     );
   }
@@ -289,7 +765,7 @@ class GameTableScreen extends StatelessWidget {
   void _openStats(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => StatsHistoryScreen(controller: controller),
+        builder: (_) => StatsHistoryScreen(controller: widget.controller),
       ),
     );
   }
@@ -299,7 +775,7 @@ class GameTableScreen extends StatelessWidget {
     MatchStateModel state,
   ) async {
     if (state.isMatchFinished) {
-      await controller.leaveMatch();
+      await widget.controller.leaveMatch();
       return;
     }
     final shouldLeave = await showDialog<bool>(
@@ -322,7 +798,7 @@ class GameTableScreen extends StatelessWidget {
       ),
     );
     if (shouldLeave == true) {
-      await controller.leaveMatch();
+      await widget.controller.leaveMatch();
     }
   }
 }
@@ -653,6 +1129,9 @@ class _CenterArena extends StatelessWidget {
     required this.order,
     required this.isCompact,
     required this.nameOfSeat,
+    required this.slotKeys,
+    this.displayedTrick,
+    this.collectingWinnerSeat,
   });
 
   final MatchController controller;
@@ -660,6 +1139,9 @@ class _CenterArena extends StatelessWidget {
   final List<int> order;
   final bool isCompact;
   final String Function(int seat) nameOfSeat;
+  final Map<int, GlobalKey> slotKeys;
+  final List<TrickCardModel>? displayedTrick;
+  final int? collectingWinnerSeat;
 
   @override
   Widget build(BuildContext context) {
@@ -695,6 +1177,9 @@ class _CenterArena extends StatelessWidget {
         order: order,
         isCompact: isCompact,
         nameOfSeat: nameOfSeat,
+        slotKeys: slotKeys,
+        displayedTrick: displayedTrick,
+        collectingWinnerSeat: collectingWinnerSeat,
       );
     }
 
@@ -999,6 +1484,9 @@ class _TrickArena extends StatelessWidget {
     required this.order,
     required this.isCompact,
     required this.nameOfSeat,
+    required this.slotKeys,
+    this.displayedTrick,
+    this.collectingWinnerSeat,
   });
 
   final MatchController controller;
@@ -1006,17 +1494,25 @@ class _TrickArena extends StatelessWidget {
   final List<int> order;
   final bool isCompact;
   final String Function(int seat) nameOfSeat;
+  final Map<int, GlobalKey> slotKeys;
+  final List<TrickCardModel>? displayedTrick;
+  final int? collectingWinnerSeat;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = TafaronColors.of(context);
 
+    final isChoreographing = displayedTrick != null;
     final showingLastTrick =
-        state.currentTrick.isEmpty && controller.lastCompletedTrick.isNotEmpty;
-    final trickCards = showingLastTrick
-        ? controller.lastCompletedTrick
-        : state.currentTrick;
+        !isChoreographing &&
+        state.currentTrick.isEmpty &&
+        controller.lastCompletedTrick.isNotEmpty;
+    final trickCards = isChoreographing
+        ? displayedTrick!
+        : (showingLastTrick
+              ? controller.lastCompletedTrick
+              : state.currentTrick);
 
     TrickCardModel? cardForSeat(int seat) {
       for (final entry in trickCards) {
@@ -1025,36 +1521,27 @@ class _TrickArena extends StatelessWidget {
       return null;
     }
 
-    final bottomSlot = _TrickCardSlot(
-      seatName: nameOfSeat(order[0]),
-      trickCard: cardForSeat(order[0]),
-      isCompact: isCompact,
-      isMuted: showingLastTrick,
-      enterOffset: const Offset(0, 0.32),
-    );
-    final rightSlot = _TrickCardSlot(
-      seatName: nameOfSeat(order[1]),
-      trickCard: cardForSeat(order[1]),
-      isCompact: isCompact,
-      isMuted: showingLastTrick,
-      enterOffset: const Offset(0.32, 0),
-    );
-    final topSlot = _TrickCardSlot(
-      seatName: nameOfSeat(order[2]),
-      trickCard: cardForSeat(order[2]),
-      isCompact: isCompact,
-      isMuted: showingLastTrick,
-      enterOffset: const Offset(0, -0.32),
-    );
-    final leftSlot = _TrickCardSlot(
-      seatName: nameOfSeat(order[3]),
-      trickCard: cardForSeat(order[3]),
-      isCompact: isCompact,
-      isMuted: showingLastTrick,
-      enterOffset: const Offset(-0.32, 0),
-    );
+    Widget buildSlot(int seat) {
+      return KeyedSubtree(
+        key: slotKeys[seat],
+        child: _TrickCardSlot(
+          seatName: nameOfSeat(seat),
+          trickCard: cardForSeat(seat),
+          isCompact: isCompact,
+          isMuted: showingLastTrick,
+          isWinner: collectingWinnerSeat == seat,
+        ),
+      );
+    }
 
-    final lastWinner = controller.lastCompletedTrickWinner;
+    final bottomSlot = buildSlot(order[0]);
+    final rightSlot = buildSlot(order[1]);
+    final topSlot = buildSlot(order[2]);
+    final leftSlot = buildSlot(order[3]);
+
+    final lastWinner =
+        collectingWinnerSeat ?? controller.lastCompletedTrickWinner;
+    final showBanner = showingLastTrick || collectingWinnerSeat != null;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1063,9 +1550,11 @@ class _TrickArena extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
-          child: showingLastTrick
+          child: showBanner
               ? Container(
-                  key: ValueKey<String>('last_trick_${lastWinner ?? -1}'),
+                  key: ValueKey<String>(
+                    'trick_banner_${collectingWinnerSeat ?? -1}_${lastWinner ?? -1}',
+                  ),
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1079,9 +1568,11 @@ class _TrickArena extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    lastWinner != null
-                        ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
-                        : 'Last Completed Trick',
+                    collectingWinnerSeat != null
+                        ? 'Trick Won by ${nameOfSeat(collectingWinnerSeat!)}'
+                        : (lastWinner != null
+                              ? 'Last Trick · Won by ${nameOfSeat(lastWinner)}'
+                              : 'Last Completed Trick'),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -1127,14 +1618,14 @@ class _TrickCardSlot extends StatelessWidget {
     required this.trickCard,
     required this.isCompact,
     required this.isMuted,
-    this.enterOffset = Offset.zero,
+    this.isWinner = false,
   });
 
   final String seatName;
   final TrickCardModel? trickCard;
   final bool isCompact;
   final bool isMuted;
-  final Offset enterOffset;
+  final bool isWinner;
 
   @override
   Widget build(BuildContext context) {
@@ -1142,71 +1633,40 @@ class _TrickCardSlot extends StatelessWidget {
     final w = isCompact ? 50.0 : 62.0;
     final h = isCompact ? 72.0 : 90.0;
 
-    final Widget slotChild = trickCard != null
-        ? AnimatedOpacity(
-            key: ValueKey<String>(
-              'trick_card_${trickCard!.position}_${trickCard!.card.effectiveShort}',
-            ),
-            duration: const Duration(milliseconds: 200),
-            opacity: isMuted ? 0.78 : 1.0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PlayingCardWidget(
-                  suit: trickCard!.card.suit,
-                  rank: trickCard!.card.rank,
-                  rankName: trickCard!.card.effectiveRankName,
-                  shortLabel: trickCard!.card.effectiveShort,
-                  isCompact: isCompact,
-                  width: w,
-                  height: h,
-                ),
-              ],
-            ),
-          )
-        : Container(
-            key: ValueKey<String>('trick_empty_$seatName'),
-            width: w,
-            height: h,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(isCompact ? 8 : 11),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-              ),
-            ),
-            child: Text(
-              seatName.isNotEmpty ? seatName[0].toUpperCase() : '·',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant.withValues(
-                  alpha: 0.45,
-                ),
-              ),
-            ),
-          );
+    if (trickCard != null) {
+      return AnimatedOpacity(
+        duration: const Duration(milliseconds: 200),
+        opacity: isMuted ? 0.78 : 1.0,
+        child: PlayingCardWidget(
+          suit: trickCard!.card.suit,
+          rank: trickCard!.card.rank,
+          rankName: trickCard!.card.effectiveRankName,
+          shortLabel: trickCard!.card.effectiveShort,
+          isCompact: isCompact,
+          isSelected: isWinner,
+          width: w,
+          height: h,
+        ),
+      );
+    }
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 250),
-      reverseDuration: const Duration(milliseconds: 170),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: enterOffset,
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
-            ),
-          ),
-        );
-      },
-      child: slotChild,
+    return Container(
+      width: w,
+      height: h,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(isCompact ? 8 : 11),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Text(
+        seatName.isNotEmpty ? seatName[0].toUpperCase() : '·',
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+        ),
+      ),
     );
   }
 }
@@ -1257,12 +1717,20 @@ class _HumanHandTray extends StatelessWidget {
     required this.state,
     required this.humanPos,
     required this.humanName,
+    required this.handCardWrapKeys,
+    required this.isInteractionLocked,
+    required this.onPlayCard,
+    this.seatBadgeKey,
   });
 
   final MatchController controller;
   final MatchStateModel state;
   final int humanPos;
   final String humanName;
+  final GlobalKey? seatBadgeKey;
+  final Map<String, GlobalKey> handCardWrapKeys;
+  final bool isInteractionLocked;
+  final void Function(CardModel card) onPlayCard;
 
   @override
   Widget build(BuildContext context) {
@@ -1302,20 +1770,23 @@ class _HumanHandTray extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SeatBadgeWidget(
-                    key: Key('seat_badge_$humanPos'),
-                    playerName: humanName,
-                    seatLabel: TafaronSeat.nameOf(humanPos),
-                    cardCount: state.humanHand.length,
-                    isAnnouncer: state.announcer == humanPos,
-                    isCurrentTurn:
-                        (state.isPlayingDeal || state.isWaitingContract) &&
-                        state.currentTurn == humanPos,
-                    isHuman: true,
-                    score: state.scoreForSeat(humanPos),
-                    isCompact: true,
-                    lastDelta: controller
-                        .currentDealScoreDelta?[TafaronSeat.nameOf(humanPos)],
+                  KeyedSubtree(
+                    key: seatBadgeKey,
+                    child: SeatBadgeWidget(
+                      key: Key('seat_badge_$humanPos'),
+                      playerName: humanName,
+                      seatLabel: TafaronSeat.nameOf(humanPos),
+                      cardCount: state.humanHand.length,
+                      isAnnouncer: state.announcer == humanPos,
+                      isCurrentTurn:
+                          (state.isPlayingDeal || state.isWaitingContract) &&
+                          state.currentTurn == humanPos,
+                      isHuman: true,
+                      score: state.scoreForSeat(humanPos),
+                      isCompact: true,
+                      lastDelta: controller
+                          .currentDealScoreDelta?[TafaronSeat.nameOf(humanPos)],
+                    ),
                   ),
                 ],
               ),
@@ -1367,19 +1838,26 @@ class _HumanHandTray extends StatelessWidget {
   }) {
     final isLegal = isActivePlayTurn && state.isCardLegal(card);
     final isDimmed = isActivePlayTurn && !isLegal;
+    final wrapKey = handCardWrapKeys.putIfAbsent(
+      card.effectiveShort,
+      GlobalKey.new,
+    );
 
-    return PlayingCardWidget(
-      key: Key('hand_card_${card.effectiveShort}'),
-      suit: card.suit,
-      rank: card.rank,
-      rankName: card.effectiveRankName,
-      shortLabel: card.effectiveShort,
-      isPlayable: isLegal,
-      isDimmed: isDimmed,
-      isCompact: isCompactCards,
-      onTap: (isLegal && !controller.isBusy)
-          ? () => controller.playCard(card)
-          : null,
+    return KeyedSubtree(
+      key: wrapKey,
+      child: PlayingCardWidget(
+        key: Key('hand_card_${card.effectiveShort}'),
+        suit: card.suit,
+        rank: card.rank,
+        rankName: card.effectiveRankName,
+        shortLabel: card.effectiveShort,
+        isPlayable: isLegal,
+        isDimmed: isDimmed,
+        isCompact: isCompactCards,
+        onTap: (isLegal && !controller.isBusy && !isInteractionLocked)
+            ? () => onPlayCard(card)
+            : null,
+      ),
     );
   }
 }
