@@ -51,19 +51,20 @@ class ReussiteBoardView extends StatelessWidget {
         : 'Open with 8–R';
 
     return Container(
-      padding: EdgeInsets.all(isCompact ? 10 : 14),
+      padding: EdgeInsets.all(isCompact ? 12 : 16),
       decoration: BoxDecoration(
         color: isDark
-            ? palette.feltDeep.withValues(alpha: 0.92)
+            ? palette.feltDeep.withValues(alpha: 0.94)
             : theme.colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: palette.brassGold.withValues(alpha: isDark ? 0.35 : 0.45),
+          color: palette.brassGold.withValues(alpha: isDark ? 0.42 : 0.5),
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.22),
-            blurRadius: 12,
+            color: Colors.black.withValues(alpha: 0.24),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -83,26 +84,29 @@ class ReussiteBoardView extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.view_week_rounded,
-                    size: isCompact ? 16 : 18,
+                    size: isCompact ? 18 : 20,
                     color: palette.brassGold,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 7),
                   Text(
                     'Réussite Board',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
                       color: theme.colorScheme.onSurface,
                     ),
                   ),
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
-                  color: palette.brassGold.withValues(alpha: 0.16),
+                  color: palette.brassGold.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: palette.brassGold.withValues(alpha: 0.55),
+                    color: palette.brassGold.withValues(alpha: 0.65),
                   ),
                 ),
                 child: AnimatedSwitcher(
@@ -113,8 +117,8 @@ class ReussiteBoardView extends StatelessWidget {
                     baseSummary,
                     key: ValueKey<String>(baseSummary),
                     style: TextStyle(
-                      fontSize: isCompact ? 11 : 12,
-                      fontWeight: FontWeight.w700,
+                      fontSize: isCompact ? 11.5 : 12.5,
+                      fontWeight: FontWeight.w800,
                       color: isDark
                           ? palette.brassBright
                           : theme.colorScheme.onSecondaryContainer,
@@ -131,7 +135,7 @@ class ReussiteBoardView extends StatelessWidget {
             child: finisherLabels.isEmpty
                 ? const SizedBox.shrink()
                 : Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 10),
                     child: Wrap(
                       spacing: 6,
                       runSpacing: 4,
@@ -139,24 +143,24 @@ class ReussiteBoardView extends StatelessWidget {
                         for (int i = 0; i < finisherLabels.length; i++)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
+                              horizontal: 9,
+                              vertical: 4,
                             ),
                             decoration: BoxDecoration(
                               color: palette.positiveScore.withValues(
-                                alpha: 0.15,
+                                alpha: 0.16,
                               ),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: palette.positiveScore.withValues(
-                                  alpha: 0.45,
+                                  alpha: 0.5,
                                 ),
                               ),
                             ),
                             child: Text(
                               '${i + 1}. ${finisherLabels[i]}',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 color: palette.positiveScore,
                               ),
@@ -166,12 +170,12 @@ class ReussiteBoardView extends StatelessWidget {
                     ),
                   ),
           ),
-          SizedBox(height: isCompact ? 8 : 10),
+          SizedBox(height: isCompact ? 10 : 12),
           _RankHeaderRow(
             baseRank: isOpened ? baseRank : 0,
             isCompact: isCompact,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           for (int i = 0; i < lanes.length; i++) ...[
             _SuitLadderRow(
               lane: lanes[i],
@@ -181,7 +185,33 @@ class ReussiteBoardView extends StatelessWidget {
               isCompact: isCompact,
               onSlotTap: onSlotTap,
             ),
-            if (i < lanes.length - 1) SizedBox(height: isCompact ? 5 : 7),
+            if (i < lanes.length - 1) SizedBox(height: isCompact ? 7 : 9),
+          ],
+          if (playableShortCards.isNotEmpty) ...[
+            SizedBox(height: isCompact ? 8 : 10),
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: palette.brassBright,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Highlighted slots match playable cards in your hand',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: isCompact ? 10.5 : 11.5,
+                    color: isDark
+                        ? palette.brassBright.withValues(alpha: 0.9)
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ],
         ],
       ),
@@ -233,25 +263,43 @@ class _RankHeaderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TafaronColors.of(context);
     final theme = Theme.of(context);
-    final labelColWidth = isCompact ? 34.0 : 44.0;
+    final isDark = theme.brightness == Brightness.dark;
+    final labelColWidth = isCompact ? 40.0 : 50.0;
 
     return Row(
       children: [
         SizedBox(width: labelColWidth),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         for (int rank = 1; rank <= 8; rank++)
           Expanded(
             child: Center(
-              child: Text(
-                TafaronCardVisuals.shortRank(rank),
-                style: TextStyle(
-                  fontSize: isCompact ? 10 : 11,
-                  fontWeight: rank == baseRank
-                      ? FontWeight.w800
-                      : FontWeight.w600,
-                  color: rank == baseRank
-                      ? palette.brassBright
-                      : theme.colorScheme.onSurfaceVariant,
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompact ? 5 : 7,
+                  vertical: 2,
+                ),
+                decoration: rank == baseRank
+                    ? BoxDecoration(
+                        color: palette.brassGold.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: palette.brassBright.withValues(alpha: 0.75),
+                        ),
+                      )
+                    : null,
+                child: Text(
+                  TafaronCardVisuals.shortRank(rank),
+                  style: TextStyle(
+                    fontSize: isCompact ? 11 : 12.5,
+                    fontWeight: rank == baseRank
+                        ? FontWeight.w900
+                        : FontWeight.w700,
+                    color: rank == baseRank
+                        ? (isDark
+                              ? palette.brassBright
+                              : theme.colorScheme.onSecondaryContainer)
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
@@ -287,7 +335,8 @@ class _SuitLadderRow extends StatelessWidget {
         ? palette.suitCrimson
         : palette.suitObsidian;
 
-    final labelColWidth = isCompact ? 34.0 : 44.0;
+    final labelColWidth = isCompact ? 40.0 : 50.0;
+    final rowHeight = isCompact ? 40.0 : 48.0;
 
     return Row(
       children: [
@@ -295,37 +344,48 @@ class _SuitLadderRow extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           width: labelColWidth,
-          height: isCompact ? 32 : 38,
+          height: rowHeight,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: palette.cardIvory,
-            borderRadius: BorderRadius.circular(8),
+            color: lane.isOpen
+                ? palette.cardIvory
+                : palette.cardIvory.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: lane.isOpen
-                  ? palette.brassGold.withValues(alpha: 0.75)
-                  : palette.cardBorder,
+              color: lane.isOpen ? palette.brassGold : palette.cardBorder,
+              width: lane.isOpen ? 1.6 : 1.0,
             ),
+            boxShadow: lane.isOpen
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.16),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           child: Text(
             symbol,
             style: TextStyle(
-              fontSize: isCompact ? 16 : 19,
+              fontSize: isCompact ? 19 : 22,
               height: 1.0,
               color: suitColor,
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         for (int rank = 1; rank <= 8; rank++)
           Expanded(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: isCompact ? 1.5 : 2.5),
+              padding: EdgeInsets.symmetric(horizontal: isCompact ? 2.0 : 3.0),
               child: _buildSlot(
                 context: context,
                 canonicalSuit: canonicalSuit,
                 symbol: symbol,
                 suitColor: suitColor,
                 rank: rank,
+                slotHeight: rowHeight,
               ),
             ),
           ),
@@ -339,11 +399,11 @@ class _SuitLadderRow extends StatelessWidget {
     required String symbol,
     required Color suitColor,
     required int rank,
+    required double slotHeight,
   }) {
     final palette = TafaronColors.of(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final slotHeight = isCompact ? 32.0 : 38.0;
     final shortRank = TafaronCardVisuals.shortRank(rank);
     final shortKey = '$shortRank$symbol';
 
@@ -366,39 +426,40 @@ class _SuitLadderRow extends StatelessWidget {
         height: slotHeight,
         decoration: BoxDecoration(
           color: palette.cardIvory,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isBaseColumn ? palette.brassGold : palette.cardBorder,
-            width: isBaseColumn ? 1.6 : 1.0,
+            width: isBaseColumn ? 2.0 : 1.1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.16),
-              blurRadius: 3,
-              offset: const Offset(0, 1.5),
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   shortRank,
                   style: TextStyle(
-                    fontSize: isCompact ? 10.5 : 12,
-                    fontWeight: FontWeight.w800,
+                    fontSize: isCompact ? 12.5 : 14.5,
+                    fontWeight: FontWeight.w900,
                     height: 1.0,
                     color: suitColor,
                   ),
                 ),
+                const SizedBox(height: 1),
                 Text(
                   symbol,
                   style: TextStyle(
-                    fontSize: isCompact ? 8.5 : 9.5,
+                    fontSize: isCompact ? 9.5 : 11,
                     height: 1.0,
                     color: suitColor,
                   ),
@@ -413,42 +474,82 @@ class _SuitLadderRow extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         height: slotHeight,
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isPlayableFromHand
-              ? palette.brassGold.withValues(alpha: 0.24)
+              ? palette.brassGold.withValues(alpha: isDark ? 0.28 : 0.24)
               : isValidTarget
-              ? palette.brassGold.withValues(alpha: 0.1)
+              ? palette.brassGold.withValues(alpha: isDark ? 0.12 : 0.14)
+              : isBaseColumn
+              ? palette.brassGold.withValues(alpha: 0.06)
               : isDark
-              ? Colors.black.withValues(alpha: 0.22)
+              ? Colors.black.withValues(alpha: 0.24)
               : theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.65,
+                  alpha: 0.72,
                 ),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: isPlayableFromHand
                 ? palette.brassBright
                 : isValidTarget
-                ? palette.brassGold.withValues(alpha: 0.62)
+                ? palette.brassGold.withValues(alpha: 0.7)
                 : isBaseColumn
-                ? palette.brassGold.withValues(alpha: 0.28)
-                : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
-            width: isPlayableFromHand ? 1.6 : 1.0,
-          ),
-        ),
-        child: Text(
-          shortRank,
-          style: TextStyle(
-            fontSize: isCompact ? 10 : 11,
-            fontWeight: isValidTarget || isPlayableFromHand
-                ? FontWeight.w700
-                : FontWeight.w500,
-            color: isPlayableFromHand
-                ? (isDark ? palette.brassBright : theme.colorScheme.onSurface)
+                ? palette.brassGold.withValues(alpha: 0.32)
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+            width: isPlayableFromHand
+                ? 2.0
                 : isValidTarget
-                ? palette.brassGold
-                : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.42),
+                ? 1.3
+                : 1.0,
           ),
+          boxShadow: isPlayableFromHand
+              ? [
+                  BoxShadow(
+                    color: palette.brassGold.withValues(alpha: 0.3),
+                    blurRadius: 6,
+                    spreadRadius: 0.5,
+                  ),
+                ]
+              : null,
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              shortRank,
+              style: TextStyle(
+                fontSize: isCompact ? 11.5 : 13,
+                fontWeight: isPlayableFromHand
+                    ? FontWeight.w900
+                    : isValidTarget
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+                color: isPlayableFromHand
+                    ? (isDark
+                          ? palette.brassBright
+                          : theme.colorScheme.onSurface)
+                    : isValidTarget
+                    ? (isDark
+                          ? palette.brassGold
+                          : theme.colorScheme.onSecondaryContainer)
+                    : theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.45,
+                      ),
+              ),
+            ),
+            if (isPlayableFromHand)
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: palette.brassBright,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
         ),
       );
 
@@ -457,7 +558,7 @@ class _SuitLadderRow extends StatelessWidget {
         child: (onSlotTap != null && (isValidTarget || isPlayableFromHand))
             ? InkWell(
                 onTap: () => onSlotTap!(canonicalSuit, rank),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
                 child: slotBox,
               )
             : slotBox,
