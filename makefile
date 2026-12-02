@@ -8,7 +8,8 @@ PORT ?= 8080
 
 .PHONY: help migrate-up migrate-down migrate-version sqlc-generate \
 	run test vet build dev \
-	flutter-pub flutter-run flutter-test flutter-analyze flutter-fmt flutter-fmt-check flutter-build flutter-check ci
+	flutter-pub flutter-run flutter-test flutter-analyze flutter-fmt flutter-fmt-check flutter-build flutter-check ci \
+	load-smoke load-test load-ws
 
 help:
 	@echo "Backend:"
@@ -28,6 +29,11 @@ help:
 	@echo ""
 	@echo "Full CI:"
 	@echo "  make ci              Run all Go + Flutter checks locally"
+	@echo ""
+	@echo "Load Testing (k6):"
+	@echo "  make load-smoke      Run k6 smoke tests (lobby, bot-match, ws-match)"
+	@echo "  make load-test       Run k6 load profile for REST & match engine"
+	@echo "  make load-ws         Run k6 load profile for WebSocket match sync"
 
 migrate-up:
 	goose -dir migration mysql "$(DB_URL)" up
@@ -98,3 +104,15 @@ flutter-check: flutter-fmt-check flutter-analyze flutter-test
 
 ci: vet build
 	go test -race -count=1 ./...
+
+load-smoke:
+	BASE_URL=http://localhost:$(PORT) PROFILE=smoke k6 run k6/lobby.js
+	BASE_URL=http://localhost:$(PORT) PROFILE=smoke k6 run k6/bot-match.js
+	BASE_URL=http://localhost:$(PORT) WS_URL=ws://localhost:$(PORT) PROFILE=smoke k6 run k6/ws-match.js
+
+load-test:
+	BASE_URL=http://localhost:$(PORT) PROFILE=$(or $(PROFILE),load) k6 run k6/lobby.js
+	BASE_URL=http://localhost:$(PORT) PROFILE=$(or $(PROFILE),load) k6 run k6/bot-match.js
+
+load-ws:
+	BASE_URL=http://localhost:$(PORT) WS_URL=ws://localhost:$(PORT) PROFILE=$(or $(PROFILE),load) k6 run k6/ws-match.js
