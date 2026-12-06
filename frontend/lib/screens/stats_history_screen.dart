@@ -26,13 +26,10 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
   }
 
   Future<void> _refreshAll() async {
-    await widget.controller.loadStats();
-    final statsErr = widget.controller.errorMessage;
-    await widget.controller.loadHistory();
-    if (statsErr != null && widget.controller.errorMessage == null) {
-      // Preserve first failure if history returned empty/success.
-      await widget.controller.loadStats();
-    }
+    await Future.wait<void>([
+      widget.controller.loadStats(),
+      widget.controller.loadHistory(),
+    ]);
   }
 
   Future<void> _openMatchDetail(MatchSummaryModel match) async {
@@ -49,8 +46,6 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -77,50 +72,36 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
             final stats = widget.controller.playerStats;
             final history = widget.controller.matchHistory;
             final isBusy = widget.controller.isBusy;
-            final error = widget.controller.errorMessage;
+            final statsError =
+                widget.controller.statsError ?? widget.controller.errorMessage;
+            final historyError =
+                widget.controller.historyError ??
+                widget.controller.errorMessage;
 
-            return Column(
+            return TabBarView(
               children: [
-                if (error != null)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              color: theme.colorScheme.onErrorContainer,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: widget.controller.clearError,
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                        ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      _StatsTab(stats: stats, isBusy: isBusy),
-                      _HistoryTab(
-                        history: history,
-                        isBusy: isBusy,
-                        onSelectMatch: _openMatchDetail,
-                      ),
-                    ],
-                  ),
+                _StatsTab(
+                  stats: stats,
+                  isBusy: isBusy,
+                  error: statsError,
+                  onDismissError: () {
+                    widget.controller.clearStatsError();
+                    if (widget.controller.errorMessage != null) {
+                      widget.controller.clearError();
+                    }
+                  },
+                ),
+                _HistoryTab(
+                  history: history,
+                  isBusy: isBusy,
+                  error: historyError,
+                  onDismissError: () {
+                    widget.controller.clearHistoryError();
+                    if (widget.controller.errorMessage != null) {
+                      widget.controller.clearError();
+                    }
+                  },
+                  onSelectMatch: _openMatchDetail,
                 ),
               ],
             );
@@ -131,22 +112,64 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
   }
 }
 
+class _TabErrorBanner extends StatelessWidget {
+  const _TabErrorBanner({required this.error, required this.onDismiss});
+
+  final String error;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              error,
+              style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            ),
+          ),
+          IconButton(
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close_rounded, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _StatsTab extends StatelessWidget {
-  const _StatsTab({required this.stats, required this.isBusy});
+  const _StatsTab({
+    required this.stats,
+    required this.isBusy,
+    required this.error,
+    required this.onDismissError,
+  });
 
   final List<PlayerStatsModel> stats;
   final bool isBusy;
+  final String? error;
+  final VoidCallback onDismissError;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = TafaronColors.of(context);
 
+    final Widget content;
     if (isBusy && stats.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (stats.isEmpty) {
-      return Center(
+      content = const Center(child: CircularProgressIndicator());
+    } else if (stats.isEmpty) {
+      content = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
@@ -158,72 +181,80 @@ class _StatsTab extends StatelessWidget {
           ),
         ),
       );
+    } else {
+      content = ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: stats.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final item = stats[index];
+          final winPct = item.winRate.clamp(0.0, 100.0).toStringAsFixed(0);
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.categoryLabel.isNotEmpty
+                              ? item.categoryLabel
+                              : item.category,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      Chip(label: Text('$winPct% Win Rate')),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      _MetricChip(
+                        label: 'Matches',
+                        value: '${item.matchesWon}/${item.matchesPlayed} won',
+                      ),
+                      _MetricChip(label: 'Deals', value: '${item.dealsPlayed}'),
+                      _MetricChip(
+                        label: 'Best Score',
+                        value: item.bestScore > 0
+                            ? '+${item.bestScore}'
+                            : '${item.bestScore}',
+                        valueColor: item.bestScore >= 0
+                            ? palette.positiveScore
+                            : palette.negativeScore,
+                      ),
+                      _MetricChip(
+                        label: 'Total Points',
+                        value: '${item.totalPoints}',
+                      ),
+                      _MetricChip(
+                        label: 'Avg / Deal',
+                        value: item.avgPointsPerDeal.toStringAsFixed(1),
+                      ),
+                      _MetricChip(
+                        label: 'Avg / Match',
+                        value: item.avgPointsPerMatch.toStringAsFixed(1),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: stats.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final item = stats[index];
-        final winPct = item.winRate.clamp(0.0, 100.0).toStringAsFixed(0);
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.categoryLabel.isNotEmpty
-                            ? item.categoryLabel
-                            : item.category,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    Chip(label: Text('$winPct% Win Rate')),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  children: [
-                    _MetricChip(
-                      label: 'Matches',
-                      value: '${item.matchesWon}/${item.matchesPlayed} won',
-                    ),
-                    _MetricChip(label: 'Deals', value: '${item.dealsPlayed}'),
-                    _MetricChip(
-                      label: 'Best Score',
-                      value: item.bestScore > 0
-                          ? '+${item.bestScore}'
-                          : '${item.bestScore}',
-                      valueColor: item.bestScore >= 0
-                          ? palette.positiveScore
-                          : palette.negativeScore,
-                    ),
-                    _MetricChip(
-                      label: 'Total Points',
-                      value: '${item.totalPoints}',
-                    ),
-                    _MetricChip(
-                      label: 'Avg / Deal',
-                      value: item.avgPointsPerDeal.toStringAsFixed(1),
-                    ),
-                    _MetricChip(
-                      label: 'Avg / Match',
-                      value: item.avgPointsPerMatch.toStringAsFixed(1),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    return Column(
+      children: [
+        if (error != null)
+          _TabErrorBanner(error: error!, onDismiss: onDismissError),
+        Expanded(child: content),
+      ],
     );
   }
 }
@@ -277,11 +308,15 @@ class _HistoryTab extends StatelessWidget {
   const _HistoryTab({
     required this.history,
     required this.isBusy,
+    required this.error,
+    required this.onDismissError,
     required this.onSelectMatch,
   });
 
   final List<MatchSummaryModel> history;
   final bool isBusy;
+  final String? error;
+  final VoidCallback onDismissError;
   final ValueChanged<MatchSummaryModel> onSelectMatch;
 
   @override
@@ -289,11 +324,11 @@ class _HistoryTab extends StatelessWidget {
     final theme = Theme.of(context);
     final palette = TafaronColors.of(context);
 
+    final Widget content;
     if (isBusy && history.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (history.isEmpty) {
-      return Center(
+      content = const Center(child: CircularProgressIndicator());
+    } else if (history.isEmpty) {
+      content = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
@@ -305,39 +340,49 @@ class _HistoryTab extends StatelessWidget {
           ),
         ),
       );
+    } else {
+      content = ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: history.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final match = history[index];
+          final winner = match.participants
+              .where((p) => p.isWinner)
+              .firstOrNull;
+          final subtitleParts = <String>[
+            '${match.totalDeals} deals',
+            if (match.category.isNotEmpty) match.category,
+            if (winner != null)
+              'Winner: ${winner.playerName} (${winner.finalScore})',
+          ];
+
+          return Card(
+            child: ListTile(
+              key: Key('history_match_${match.id}'),
+              leading: CircleAvatar(
+                backgroundColor: palette.brassGold.withValues(alpha: 0.2),
+                child: Icon(
+                  Icons.emoji_events_outlined,
+                  color: palette.brassGold,
+                ),
+              ),
+              title: Text(match.mode.isNotEmpty ? match.mode : match.id),
+              subtitle: Text(subtitleParts.join(' · ')),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => onSelectMatch(match),
+            ),
+          );
+        },
+      );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: history.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final match = history[index];
-        final winner = match.participants.where((p) => p.isWinner).firstOrNull;
-        final subtitleParts = <String>[
-          '${match.totalDeals} deals',
-          if (match.category.isNotEmpty) match.category,
-          if (winner != null)
-            'Winner: ${winner.playerName} (${winner.finalScore})',
-        ];
-
-        return Card(
-          child: ListTile(
-            key: Key('history_match_${match.id}'),
-            leading: CircleAvatar(
-              backgroundColor: palette.brassGold.withValues(alpha: 0.2),
-              child: Icon(
-                Icons.emoji_events_outlined,
-                color: palette.brassGold,
-              ),
-            ),
-            title: Text(match.mode.isNotEmpty ? match.mode : match.id),
-            subtitle: Text(subtitleParts.join(' · ')),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => onSelectMatch(match),
-          ),
-        );
-      },
+    return Column(
+      children: [
+        if (error != null)
+          _TabErrorBanner(error: error!, onDismiss: onDismissError),
+        Expanded(child: content),
+      ],
     );
   }
 }
