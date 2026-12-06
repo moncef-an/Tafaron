@@ -41,7 +41,7 @@ func (s *RulesService) GetRules() *dto.RulesResponse {
 				Description:       "Avoid taking the King of Hearts (R♥). Taking R♥ penalizes -40 points and ends the deal immediately.",
 				DealPointsFormula: "-40 for taking trick containing R♥, 0 for others",
 				TotalDealPoints:   -40,
-				LeadRestrictions:  "Cannot lead a Heart until Hearts are broken or hand contains strictly Hearts",
+				LeadRestrictions:  "None (may open any suit)",
 			},
 			{
 				ID:                int(contract.LesPlis),
@@ -68,7 +68,7 @@ func (s *RulesService) GetRules() *dto.RulesResponse {
 				Description:       "Avoid taking Hearts. Each Heart taken penalizes -5 points.",
 				DealPointsFormula: "-5 per Heart taken (8 Hearts × -5)",
 				TotalDealPoints:   -40,
-				LeadRestrictions:  "Cannot lead a Heart until Hearts are broken or hand contains strictly Hearts",
+				LeadRestrictions:  "None (may open any suit)",
 			},
 			{
 				ID:                    int(contract.Reussite),
@@ -86,7 +86,7 @@ func (s *RulesService) GetRules() *dto.RulesResponse {
 				Description:       "Cumulative penalty of all 4 negative contracts: Tricks (-5), Queens (-10), Hearts (-5), and King of Hearts (-40). R♥ penalty is -45 points total.",
 				DealPointsFormula: "Sum of Tricks (-40) + Queens (-40) + Hearts (-40) + King of Hearts (-40) = -160",
 				TotalDealPoints:   -160,
-				LeadRestrictions:  "Cannot lead a Heart unless hand contains strictly Hearts",
+				LeadRestrictions:  "None (may open any suit)",
 			},
 		},
 	}
@@ -103,7 +103,6 @@ func ContractToDTO(c contract.Contract) *dto.ContractRuleDTO {
 			Description:       "Avoid taking the King of Hearts (R♥). Deal ends immediately when R♥ is taken.",
 			DealPointsFormula: "-40 for trick containing R♥",
 			TotalDealPoints:   -40,
-			LeadRestrictions:  "Heart lead forbidden until Hearts are broken or holding only Hearts",
 		}
 	case contract.LesPlis:
 		return &dto.ContractRuleDTO{
@@ -131,7 +130,6 @@ func ContractToDTO(c contract.Contract) *dto.ContractRuleDTO {
 			Description:       "Avoid taking Hearts.",
 			DealPointsFormula: "-5 per Heart",
 			TotalDealPoints:   -40,
-			LeadRestrictions:  "Heart lead forbidden until Hearts are broken or holding only Hearts",
 		}
 	case contract.Reussite:
 		return &dto.ContractRuleDTO{
@@ -151,7 +149,6 @@ func ContractToDTO(c contract.Contract) *dto.ContractRuleDTO {
 			Description:       "All 4 negative contracts combined.",
 			DealPointsFormula: "-160 deal total",
 			TotalDealPoints:   -160,
-			LeadRestrictions:  "Heart lead forbidden unless holding only Hearts",
 		}
 	default:
 		return nil

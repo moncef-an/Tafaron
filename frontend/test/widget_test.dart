@@ -532,7 +532,7 @@ void main() {
           'contracts': <Map<String, dynamic>>[
             _contractRuleJson(
               TafaronContract.roiDeCoeur,
-              leadRestrictions: 'No Heart lead unless only Hearts',
+              leadRestrictions: 'None (may open any suit)',
             ),
             _contractRuleJson(
               TafaronContract.reussite,
@@ -2627,7 +2627,7 @@ void main() {
                 'contracts': <Map<String, dynamic>>[
                   _contractRuleJson(
                     TafaronContract.roiDeCoeur,
-                    leadRestrictions: 'No Hearts lead unless only Hearts',
+                    leadRestrictions: 'None (may open any suit)',
                   ),
                   _contractRuleJson(
                     TafaronContract.reussite,
@@ -2674,6 +2674,9 @@ void main() {
       expect(find.text('The 6 Contracts'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Roi de cœur'), 200);
       expect(find.text('Roi de cœur'), findsOneWidget);
+      expect(find.text('Lead: None (may open any suit)'), findsOneWidget);
+      expect(find.textContaining('Lead Restriction:'), findsNothing);
+      expect(find.textContaining('No Heart'), findsNothing);
     },
   );
 
@@ -2773,6 +2776,418 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('history service failed'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'RulesScreen displays Lead: None neutrally without Heart-lead restriction across all trick contracts',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/rules') {
+              return _jsonResponse(<String, dynamic>{
+                'game_title': 'Tafaron (Barbu)',
+                'players_count': 4,
+                'deck_size': 32,
+                'cards_per_player': 8,
+                'turn_direction': 'Counter-clockwise',
+                'trumps': 'None',
+                'match_progression': '4 announcers × 6 contracts = 24 deals',
+                'announcer_rotation': 'All 6 contracts in a row',
+                'shuffler_determination': 'Holder of R♥',
+                'ranks': <String>[
+                  'Sept (1)',
+                  'Huit (2)',
+                  'Neuf (3)',
+                  'Dix (4)',
+                  'Valet (5)',
+                  'Dame (6)',
+                  'Roi (7)',
+                  'As (8)',
+                ],
+                'suits': <String>[
+                  'Trèfle (♣)',
+                  'Cœur (♥)',
+                  'Carreau (♦)',
+                  'Pique (♠)',
+                ],
+                'contracts': <Map<String, dynamic>>[
+                  _contractRuleJson(
+                    TafaronContract.roiDeCoeur,
+                    leadRestrictions: 'None (may open any suit)',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.lesPlis,
+                    leadRestrictions: 'None (may open any suit)',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.lesDames,
+                    leadRestrictions: 'None (may open any suit)',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.lesCoeurs,
+                    leadRestrictions: 'None (may open any suit)',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.reussite,
+                    forbiddenOpeningRanks: <String>['Sept (1)', 'As (8)'],
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.salade,
+                    leadRestrictions: 'None (may open any suit)',
+                  ),
+                ],
+                'zero_sum_invariants': <String>[
+                  'Every 6-deal series sums to 0.',
+                ],
+              });
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: RulesScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Lead Restriction:'), findsNothing);
+      expect(find.textContaining('must be broken'), findsNothing);
+      expect(find.textContaining('No Heart'), findsNothing);
+
+      await tester.scrollUntilVisible(find.text('Roi de cœur'), 200);
+      final leadLabelFinder = find.text('Lead: None (may open any suit)');
+      expect(leadLabelFinder, findsWidgets);
+
+      final leadText = tester.widget<Text>(leadLabelFinder.first);
+      expect(
+        leadText.style?.color,
+        TafaronTheme.darkTheme.colorScheme.onSurfaceVariant,
+      );
+
+      await tester.scrollUntilVisible(
+        find.text('Forbidden Openings: Sept (1), As (8)'),
+        200,
+      );
+      final forbiddenText = tester.widget<Text>(
+        find.text('Forbidden Openings: Sept (1), As (8)'),
+      );
+      expect(forbiddenText.style?.color, TafaronColors.dark.brassBright);
+
+      await tester.scrollUntilVisible(find.text('Salade'), 200);
+      expect(find.text('Salade'), findsOneWidget);
+      expect(find.textContaining('Lead Restriction:'), findsNothing);
+      expect(find.textContaining('must be broken'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ContractPickerPanel fallback descriptions do not state Hearts must be broken',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final waitingState = <String, dynamic>{
+        'match_id': 'match-fallback-desc',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'waiting_contract',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': null,
+        'unplayed_contracts': <String>[
+          'Roi de cœur',
+          'Les plis',
+          'Les dames',
+          'Les cœurs',
+          'Réussite',
+          'Salade',
+        ],
+        'current_turn': 2,
+        'is_human_turn': false,
+        'must_pass': false,
+        'human_hand': <Map<String, dynamic>>[
+          _cardJson('Cœur', 3),
+          _cardJson('Trèfle', 1),
+        ],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 8, 'East': 8, 'West': 8},
+        'current_trick': null,
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.method == 'POST' &&
+                request.url.path == '/api/v1/matches') {
+              return _jsonResponse(waitingState, 201);
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) =>
+              _FakeWebSocketChannel(onClientMessage: (_, _) {}),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createMatch(playerPosition: TafaronSeat.south);
+      expect(controller.rules, isNull);
+
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('contract_option_roi_de_coeur')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('contract_option_les_coeurs')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('contract_option_salade')), findsOneWidget);
+
+      expect(
+        find.text(
+          'Avoid the King of Hearts (-40). Deal ends immediately when R♥ is taken.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Avoid taking Hearts (-5 pts per Heart).'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('All negative contracts combined (-160 total penalty).'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('broken'), findsNothing);
+      expect(find.textContaining('forbid'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'GameTableScreen enables and plays Heart card on trick lead with mixed hand in roi_de_coeur, les_coeurs, and salade',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final contract in <TafaronContract>[
+        TafaronContract.roiDeCoeur,
+        TafaronContract.lesCoeurs,
+        TafaronContract.salade,
+      ]) {
+        final leadState = <String, dynamic>{
+          'match_id': 'match-heart-lead-${contract.slug}',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'playing_deal',
+          'total_deals': 6,
+          'current_deal': 1,
+          'current_series': 1,
+          'shuffler': 0,
+          'announcer': 2,
+          'active_contract': _contractRuleJson(contract),
+          'unplayed_contracts': <String>['Les plis'],
+          'current_turn': 2,
+          'is_human_turn': true,
+          'must_pass': false,
+          'human_hand': <Map<String, dynamic>>[
+            _cardJson('Cœur', 3), // 9♥
+            _cardJson('Trèfle', 1), // 7♣
+          ],
+          'legal_plays': <Map<String, dynamic>>[
+            _cardJson('Cœur', 3),
+            _cardJson('Trèfle', 1),
+          ],
+          'opponent_card_counts': <String, int>{
+            'North': 2,
+            'East': 2,
+            'West': 2,
+          },
+          'current_trick': const <Map<String, dynamic>>[],
+          'cumulative_scores': <String, int>{
+            'North': 0,
+            'East': 0,
+            'South': 0,
+            'West': 0,
+          },
+        };
+
+        final afterLeadState = <String, dynamic>{
+          ...leadState,
+          'current_turn': 3,
+          'is_human_turn': false,
+          'human_hand': <Map<String, dynamic>>[_cardJson('Trèfle', 1)],
+          'legal_plays': null,
+          'current_trick': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'position': 2,
+              'player': 'South',
+              'card': _cardJson('Cœur', 3),
+            },
+          ],
+        };
+
+        String? playedSuit;
+        int? playedRank;
+
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: MockClient((request) async {
+              if (request.method == 'POST' &&
+                  request.url.path == '/api/v1/matches') {
+                return _jsonResponse(leadState, 201);
+              }
+              return _jsonResponse(<String, dynamic>{
+                'error': 'unexpected',
+              }, 404);
+            }),
+          ),
+          wsClient: MatchWsClient(
+            baseUrl: 'http://localhost:8080',
+            channelFactory: (_) => _FakeWebSocketChannel(
+              onClientMessage: (msg, channel) {
+                if (msg['type'] == 'play_action') {
+                  final card = msg['card'] as Map<String, dynamic>?;
+                  playedSuit = card?['suit'] as String?;
+                  playedRank = card?['rank'] as int?;
+                  channel.pushJson(<String, dynamic>{
+                    'type': 'action_result',
+                    'action': 'play_card',
+                    'bot_events': const <Map<String, dynamic>>[],
+                    'match_state': afterLeadState,
+                  });
+                }
+              },
+            ),
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.createMatch(playerPosition: TafaronSeat.south);
+        await tester.pumpWidget(
+          TafaronApp(key: ValueKey(contract.slug), controller: controller),
+        );
+        await tester.pumpAndSettle();
+
+        final heartFinder = find.byKey(const Key('hand_card_9♥'));
+        final clubFinder = find.byKey(const Key('hand_card_7♣'));
+        expect(heartFinder, findsOneWidget);
+        expect(clubFinder, findsOneWidget);
+
+        final heartWidget = tester.widget<PlayingCardWidget>(heartFinder);
+        expect(heartWidget.isPlayable, isTrue);
+        expect(heartWidget.isDimmed, isFalse);
+        expect(heartWidget.onTap, isNotNull);
+
+        final clubWidget = tester.widget<PlayingCardWidget>(clubFinder);
+        expect(clubWidget.isPlayable, isTrue);
+        expect(clubWidget.isDimmed, isFalse);
+
+        await tester.tap(heartFinder);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(playedSuit, TafaronSuit.coeur);
+        expect(playedRank, 3);
+      }
+    },
+  );
+
+  testWidgets(
+    'RulesScreen handles null, whitespace, and custom lead_restrictions safely',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/rules') {
+              return _jsonResponse(<String, dynamic>{
+                'game_title': 'Tafaron',
+                'players_count': 4,
+                'deck_size': 32,
+                'cards_per_player': 8,
+                'match_progression': '24 deals',
+                'announcer_rotation': 'CCW',
+                'shuffler_determination': 'Holder of R♥',
+                'ranks': <String>['Sept (1)', 'As (8)'],
+                'suits': <String>['Trèfle (♣)', 'Cœur (♥)'],
+                'contracts': <Map<String, dynamic>>[
+                  _contractRuleJson(
+                    TafaronContract.roiDeCoeur,
+                    leadRestrictions: null,
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.lesPlis,
+                    leadRestrictions: '   ',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.salade,
+                    leadRestrictions: 'Custom lead note',
+                  ),
+                ],
+                'zero_sum_invariants': <String>['Series = 0'],
+              });
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: RulesScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Lead:'), findsNothing);
+      expect(find.text('Lead:    '), findsNothing);
+
+      await tester.scrollUntilVisible(find.text('Lead: Custom lead note'), 200);
+      final customLead = tester.widget<Text>(
+        find.text('Lead: Custom lead note'),
+      );
+      expect(customLead.style?.color, TafaronColors.dark.brassBright);
     },
   );
 }

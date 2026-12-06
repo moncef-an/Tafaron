@@ -45,9 +45,6 @@ type Game struct {
 	// TricksCompleted tracks the number of tricks completed in the current deal (0..8).
 	TricksCompleted int
 
-	// HeartsBroken tracks whether a Heart has already been played in the current deal.
-	HeartsBroken bool
-
 	// DealStats accumulates scoring metrics across tricks.
 	DealStats DealStats
 
@@ -157,7 +154,6 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.CurrentTurn = g.Announcer
 	g.CurrentTrick = Trick{}
 	g.TricksCompleted = 0
-	g.HeartsBroken = false
 	g.DealStats = NewDealStats()
 	g.ReussiteBoard = NewReussiteBoard()
 
@@ -238,13 +234,7 @@ func (g *Game) GetLegalPlays(pos player.Position) []card.Card {
 	// Trick-taking contracts
 	var legal []card.Card
 	if g.CurrentTrick.CardsCount == 0 {
-		heartRestricted := !g.canLeadHeart(hand)
-		for _, c := range hand {
-			if heartRestricted && c.Suit == card.Coeur {
-				continue
-			}
-			legal = append(legal, c)
-		}
+		legal = append(legal, hand...)
 		return legal
 	}
 
@@ -289,9 +279,6 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 
 	// Lead Card (Trick Card 0)
 	if g.CurrentTrick.CardsCount == 0 {
-		if c.Suit == card.Coeur && !g.canLeadHeart(hand) {
-			return ErrHeartLeadForbidden
-		}
 		g.CurrentTrick.Leader = pos
 		g.CurrentTrick.LeadSuit = c.Suit
 	} else {
@@ -309,9 +296,6 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	g.Players[playerIdx].Hand = newHand
 
 	// Append to CurrentTrick
-	if c.Suit == card.Coeur {
-		g.HeartsBroken = true
-	}
 	g.CurrentTrick.Cards[g.CurrentTrick.CardsCount] = PlayedCard{
 		Position: pos,
 		Card:     c,
@@ -346,25 +330,6 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	return nil
 }
 
-func (g *Game) canLeadHeart(hand deck.Hand) bool {
-	if !isHeartLeadRestricted(g.CurrentContract) {
-		return true
-	}
-	if g.HeartsBroken || hand.HasOnlySuit(card.Coeur) {
-		return true
-	}
-	for _, count := range g.DealStats.HeartsWon {
-		if count > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func isHeartLeadRestricted(c contract.Contract) bool {
-	return c == contract.RoiDeCoeur || c == contract.LesCoeurs || c == contract.Salade
-}
-
 func (g *Game) resolveTrickWinner() player.Position {
 	leadSuit := g.CurrentTrick.LeadSuit
 	winner := g.CurrentTrick.Cards[0].Position
@@ -385,7 +350,6 @@ func (g *Game) updateDealStatsForTrick(winner player.Position) {
 	g.DealStats.TricksWon[winner]++
 	for _, pc := range g.CurrentTrick.Cards {
 		if pc.Card.Suit == card.Coeur {
-			g.HeartsBroken = true
 			g.DealStats.HeartsWon[winner]++
 			if pc.Card.Rank == card.Roi {
 				g.DealStats.KingOfHeartsTaker[winner]++

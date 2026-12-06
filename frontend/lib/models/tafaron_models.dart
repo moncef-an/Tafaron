@@ -928,8 +928,45 @@ class MatchStateModel {
       .whereType<TafaronContract>()
       .toList(growable: false);
 
-  /// Whether [card] is currently among [legalPlays].
+  /// Whether [card] is currently among server-authoritative [legalPlays].
   bool isCardLegal(CardModel card) => legalPlays.any((c) => c.sameCard(card));
+
+  /// Client-side trick-contract legality check for [card] in [humanHand].
+  ///
+  /// Leading with any suit (including Hearts / `Cœur`) is allowed across all
+  /// trick contracts, while following suit remains required when
+  /// [currentTrick] is non-empty and [humanHand] holds the led suit.
+  bool isTrickCardLocallyPlayable(CardModel card) {
+    if (!isPlayingDeal ||
+        !isHumanTurn ||
+        mustPass ||
+        activeContract?.contractType?.isTrickContract != true ||
+        currentTrick.length >= 4) {
+      return false;
+    }
+    if (!humanHand.any((c) => c.sameCard(card))) {
+      return false;
+    }
+    if (currentTrick.isEmpty) {
+      return true;
+    }
+    final leadSuit = TafaronSuit.canonical(currentTrick.first.card.suit);
+    final hasLeadSuit = humanHand.any(
+      (c) => TafaronSuit.canonical(c.suit) == leadSuit,
+    );
+    if (!hasLeadSuit) {
+      return true;
+    }
+    return TafaronSuit.canonical(card.suit) == leadSuit;
+  }
+
+  /// Computes locally legal trick plays from [humanHand] using
+  /// [isTrickCardLocallyPlayable].
+  List<CardModel> computeLocalTrickLegalPlays() {
+    return List<CardModel>.unmodifiable(
+      humanHand.where(isTrickCardLocallyPlayable),
+    );
+  }
 
   /// Cumulative score for seat index `0..3`.
   int scoreForSeat(int position) =>

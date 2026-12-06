@@ -2263,4 +2263,532 @@ void main() {
       expect(controller.historyError, isNull);
     });
   });
+
+  group('Heart Lead Allowed & Local Trick Validation', () {
+    MatchStateModel buildTrickState({
+      required TafaronContract? contract,
+      required List<CardModel> humanHand,
+      List<CardModel> legalPlays = const <CardModel>[],
+      List<TrickCardModel> currentTrick = const <TrickCardModel>[],
+      String status = 'playing_deal',
+      bool isHumanTurn = true,
+      bool mustPass = false,
+    }) {
+      return MatchStateModel(
+        matchId: 'm-heart-lead',
+        mode: 'Quick (6 Deals)',
+        category: 'offline_player',
+        status: status,
+        totalDeals: 6,
+        currentDeal: 1,
+        currentSeries: 1,
+        shuffler: 3,
+        announcer: 0,
+        activeContract: contract == null
+            ? null
+            : ContractRuleModel.fromJson(_contractJson(contract)),
+        currentTurn: 0,
+        isHumanTurn: isHumanTurn,
+        mustPass: mustPass,
+        humanHand: humanHand,
+        legalPlays: legalPlays,
+        opponentCardCounts: const <String, int>{
+          'East': 8,
+          'South': 8,
+          'West': 8,
+        },
+        currentTrick: currentTrick,
+        cumulativeScores: const <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      );
+    }
+
+    test('isTrickCardLocallyPlayable and computeLocalTrickLegalPlays allow mixed-hand Heart leads on Trick 1 across all trick contracts', () {
+      const heart9 = CardModel(suit: 'Cœur', rank: 3, short: '9♥');
+      const heartKing = CardModel(suit: 'Cœur', rank: 7, short: 'R♥');
+      const club7 = CardModel(suit: 'Trèfle', rank: 1, short: '7♣');
+      const spadeAce = CardModel(suit: 'Pique', rank: 8, short: 'A♠');
+      const mixedHand = <CardModel>[heart9, heartKing, club7, spadeAce];
+
+      for (final contract in const <TafaronContract>[
+        TafaronContract.roiDeCoeur,
+        TafaronContract.lesPlis,
+        TafaronContract.lesDames,
+        TafaronContract.lesCoeurs,
+        TafaronContract.salade,
+      ]) {
+        final state = buildTrickState(
+          contract: contract,
+          humanHand: mixedHand,
+          legalPlays: mixedHand,
+        );
+
+        expect(state.isCardLegal(heart9), isTrue);
+        expect(state.isCardLegal(heartKing), isTrue);
+        expect(state.isTrickCardLocallyPlayable(heart9), isTrue);
+        expect(state.isTrickCardLocallyPlayable(heartKing), isTrue);
+        expect(state.isTrickCardLocallyPlayable(club7), isTrue);
+        expect(state.isTrickCardLocallyPlayable(spadeAce), isTrue);
+        expect(state.computeLocalTrickLegalPlays(), mixedHand);
+      }
+    });
+
+    test('isTrickCardLocallyPlayable returns false when activeContract is null, currentTrick has >= 4 cards, reussite, or card not in hand', () {
+      const heart9 = CardModel(suit: 'Cœur', rank: 3, short: '9♥');
+      const club7 = CardModel(suit: 'Trèfle', rank: 1, short: '7♣');
+      const outsideCard = CardModel(suit: 'Carreau', rank: 5, short: 'V♦');
+
+      final nullContractState = buildTrickState(
+        contract: null,
+        humanHand: const <CardModel>[heart9, club7],
+      );
+      expect(nullContractState.isTrickCardLocallyPlayable(heart9), isFalse);
+      expect(nullContractState.computeLocalTrickLegalPlays(), isEmpty);
+
+      final fullTrickState = buildTrickState(
+        contract: TafaronContract.salade,
+        humanHand: const <CardModel>[heart9, club7],
+        currentTrick: const <TrickCardModel>[
+          TrickCardModel(
+            position: 1,
+            player: 'East',
+            card: CardModel(suit: 'Trèfle', rank: 2),
+          ),
+          TrickCardModel(
+            position: 2,
+            player: 'South',
+            card: CardModel(suit: 'Trèfle', rank: 3),
+          ),
+          TrickCardModel(
+            position: 3,
+            player: 'West',
+            card: CardModel(suit: 'Trèfle', rank: 4),
+          ),
+          TrickCardModel(
+            position: 0,
+            player: 'North',
+            card: CardModel(suit: 'Trèfle', rank: 5),
+          ),
+        ],
+      );
+      expect(fullTrickState.isTrickCardLocallyPlayable(club7), isFalse);
+      expect(fullTrickState.computeLocalTrickLegalPlays(), isEmpty);
+
+      final reussiteState = buildTrickState(
+        contract: TafaronContract.reussite,
+        humanHand: const <CardModel>[heart9, club7],
+      );
+      expect(reussiteState.isTrickCardLocallyPlayable(heart9), isFalse);
+
+      final validLeadState = buildTrickState(
+        contract: TafaronContract.lesCoeurs,
+        humanHand: const <CardModel>[heart9, club7],
+      );
+      expect(validLeadState.isTrickCardLocallyPlayable(outsideCard), isFalse);
+    });
+
+    test('isTrickCardLocallyPlayable enforces must-follow-suit and allows sloughing when void', () {
+      const heart9 = CardModel(suit: 'Cœur', rank: 3, short: '9♥');
+      const heartKing = CardModel(suit: 'Cœur', rank: 7, short: 'R♥');
+      const spadeAce = CardModel(suit: 'Pique', rank: 8, short: 'A♠');
+
+      // Following a Heart lead while holding Hearts: must play a Heart.
+      final followHeartState = buildTrickState(
+        contract: TafaronContract.roiDeCoeur,
+        humanHand: const <CardModel>[heart9, heartKing, spadeAce],
+        currentTrick: const <TrickCardModel>[
+          TrickCardModel(
+            position: 1,
+            player: 'East',
+            card: CardModel(suit: 'Cœur', rank: 1),
+          ),
+        ],
+      );
+      expect(followHeartState.isTrickCardLocallyPlayable(heart9), isTrue);
+      expect(followHeartState.isTrickCardLocallyPlayable(heartKing), isTrue);
+      expect(followHeartState.isTrickCardLocallyPlayable(spadeAce), isFalse);
+      expect(followHeartState.computeLocalTrickLegalPlays(), const <CardModel>[
+        heart9,
+        heartKing,
+      ]);
+
+      // Following a Spade lead while holding a Spade: cannot play a Heart.
+      final followSpadeState = buildTrickState(
+        contract: TafaronContract.lesCoeurs,
+        humanHand: const <CardModel>[heart9, spadeAce],
+        currentTrick: const <TrickCardModel>[
+          TrickCardModel(
+            position: 1,
+            player: 'East',
+            card: CardModel(suit: 'Pique', rank: 2),
+          ),
+        ],
+      );
+      expect(followSpadeState.isTrickCardLocallyPlayable(spadeAce), isTrue);
+      expect(followSpadeState.isTrickCardLocallyPlayable(heart9), isFalse);
+
+      // Void in led suit (Carreau): sloughing any card including R♥ is allowed.
+      final voidState = buildTrickState(
+        contract: TafaronContract.salade,
+        humanHand: const <CardModel>[heartKing, spadeAce],
+        currentTrick: const <TrickCardModel>[
+          TrickCardModel(
+            position: 1,
+            player: 'East',
+            card: CardModel(suit: 'Carreau', rank: 8),
+          ),
+        ],
+      );
+      expect(voidState.isTrickCardLocallyPlayable(heartKing), isTrue);
+      expect(voidState.isTrickCardLocallyPlayable(spadeAce), isTrue);
+      expect(voidState.computeLocalTrickLegalPlays(), const <CardModel>[
+        heartKing,
+        spadeAce,
+      ]);
+    });
+
+    test('RulesModel.fromJson parses "None (may open any suit)" and omitted lead_restrictions cleanly', () {
+      final rules = RulesModel.fromJson(<String, dynamic>{
+        'game_title': 'Tafaron',
+        'players_count': 4,
+        'deck_size': 32,
+        'cards_per_player': 8,
+        'ranks': <String>['Sept (1)', 'As (8)'],
+        'suits': <String>['Trèfle (♣)', 'Cœur (♥)'],
+        'turn_direction': 'Counter-clockwise',
+        'trumps': 'None (Aucun)',
+        'match_progression': '24 deals',
+        'announcer_rotation': 'CCW',
+        'shuffler_determination': 'King of Hearts',
+        'contracts': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 1,
+            'slug': 'roi_de_coeur',
+            'name': 'Roi de cœur',
+            'description': 'Avoid R♥',
+            'deal_points_formula': '-40',
+            'total_deal_points': -40,
+            'lead_restrictions': 'None (may open any suit)',
+          },
+          <String, dynamic>{
+            'id': 4,
+            'slug': 'les_coeurs',
+            'name': 'Les cœurs',
+            'description': 'Avoid Hearts',
+            'deal_points_formula': '-5 per Heart',
+            'total_deal_points': -40,
+          },
+          <String, dynamic>{
+            'id': 6,
+            'slug': 'salade',
+            'name': 'Salade',
+            'description': 'Combined',
+            'deal_points_formula': '-160',
+            'total_deal_points': -160,
+            'lead_restrictions': '',
+          },
+        ],
+        'zero_sum_invariants': <String>['Series = 0'],
+      });
+
+      expect(rules.contracts[0].leadRestrictions, 'None (may open any suit)');
+      expect(rules.contracts[1].leadRestrictions, isNull);
+      expect(rules.contracts[2].leadRestrictions, isNull);
+    });
+
+    test('MatchController executes Trick 1 Heart lead with mixed hand across roi_de_coeur, les_coeurs, and salade over WS & REST and resolves Heart-led trick winner', () async {
+      const leadHeart = CardModel(
+        suit: 'Cœur',
+        rank: 6,
+        rankName: 'Dame',
+        short: 'D♥',
+      );
+      const nonHeartInHand = CardModel(
+        suit: 'Trèfle',
+        rank: 1,
+        rankName: 'Sept',
+        short: '7♣',
+      );
+
+      for (final contract in const <TafaronContract>[
+        TafaronContract.roiDeCoeur,
+        TafaronContract.lesCoeurs,
+        TafaronContract.salade,
+      ]) {
+        // 1. WebSocket Heart lead on Trick 1
+        final wsSentPlayCards = <Map<String, dynamic>>[];
+        final mockHttpWs = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/matches') {
+            return _jsonResponse(<String, dynamic>{
+              'match_id': 'm-hl-${contract.slug}',
+              'mode': 'Quick (6 Deals)',
+              'category': 'offline_player',
+              'status': 'playing_deal',
+              'total_deals': 6,
+              'current_deal': 1,
+              'current_series': 1,
+              'shuffler': 3,
+              'announcer': 0,
+              'active_contract': _contractJson(contract),
+              'current_turn': 0,
+              'is_human_turn': true,
+              'must_pass': false,
+              'human_hand': <Map<String, dynamic>>[
+                leadHeart.toJson(),
+                nonHeartInHand.toJson(),
+              ],
+              'legal_plays': <Map<String, dynamic>>[
+                leadHeart.toJson(),
+                nonHeartInHand.toJson(),
+              ],
+              'opponent_card_counts': <String, int>{
+                'East': 8,
+                'South': 8,
+                'West': 8,
+              },
+              'current_trick': const <Map<String, dynamic>>[],
+              'cumulative_scores': <String, int>{
+                'North': 0,
+                'East': 0,
+                'South': 0,
+                'West': 0,
+              },
+            }, 201);
+          }
+          return _jsonResponse(<String, dynamic>{
+            'error': 'unexpected REST call',
+          }, 500);
+        });
+
+        final wsClient = MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => _FakeWebSocketChannel(
+            onClientMessage: (msg, ch) {
+              if (msg['type'] == 'play_action') {
+                wsSentPlayCards.add(msg);
+                ch.pushJson(<String, dynamic>{
+                  'type': 'action_result',
+                  'action': 'Played D♥',
+                  'bot_events': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'position': 1,
+                      'player_name': 'East (Bot)',
+                      'action': 'card_played',
+                      // East follows with 8♥ (lower than D♥)
+                      'card': _cardJson('Cœur', 2),
+                    },
+                    <String, dynamic>{
+                      'position': 2,
+                      'player_name': 'South (Bot)',
+                      'action': 'card_played',
+                      // South is void in Hearts and sloughs A♠ (must NOT beat D♥)
+                      'card': _cardJson('Pique', 8),
+                    },
+                    <String, dynamic>{
+                      'position': 3,
+                      'player_name': 'West (Bot)',
+                      'action': 'card_played',
+                      // West follows with R♥ (rank 7 > D♥ rank 6 -> West wins)
+                      'card': _cardJson('Cœur', 7),
+                    },
+                  ],
+                  'match_state': <String, dynamic>{
+                    'match_id': 'm-hl-${contract.slug}',
+                    'mode': 'Quick (6 Deals)',
+                    'category': 'offline_player',
+                    'status': 'playing_deal',
+                    'total_deals': 6,
+                    'current_deal': 1,
+                    'current_series': 1,
+                    'shuffler': 3,
+                    'announcer': 0,
+                    'active_contract': _contractJson(contract),
+                    'current_turn': 3,
+                    'is_human_turn': false,
+                    'must_pass': false,
+                    'human_hand': <Map<String, dynamic>>[
+                      nonHeartInHand.toJson(),
+                    ],
+                    'legal_plays': const <Map<String, dynamic>>[],
+                    'opponent_card_counts': <String, int>{
+                      'East': 7,
+                      'South': 7,
+                      'West': 7,
+                    },
+                    'current_trick': const <Map<String, dynamic>>[],
+                    'cumulative_scores': <String, int>{
+                      'North': 0,
+                      'East': 0,
+                      'South': 0,
+                      'West': 0,
+                    },
+                  },
+                });
+              }
+            },
+          ),
+        );
+
+        final wsController = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: mockHttpWs,
+          ),
+          wsClient: wsClient,
+        );
+
+        expect(
+          await wsController.createMatch(mode: 'quick_6', playerPosition: 0),
+          isTrue,
+        );
+        expect(
+          wsController.matchState!.isTrickCardLocallyPlayable(leadHeart),
+          isTrue,
+        );
+        expect(await wsController.playCard(leadHeart), isTrue);
+        expect(wsSentPlayCards, hasLength(1));
+        expect(wsSentPlayCards.single['card'], leadHeart.toJson());
+        expect(wsController.errorMessage, isNull);
+        expect(wsController.lastCompletedTrick, hasLength(4));
+        expect(wsController.lastCompletedTrick.first.card, leadHeart);
+        expect(wsController.lastCompletedTrickWinner, TafaronSeat.west);
+        wsController.dispose();
+
+        // 2. REST fallback Heart lead on Trick 1
+        var restPlayCalls = 0;
+        final mockHttpRest = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/matches') {
+            return _jsonResponse(<String, dynamic>{
+              'match_id': 'm-hl-rest-${contract.slug}',
+              'mode': 'Quick (6 Deals)',
+              'category': 'offline_player',
+              'status': 'playing_deal',
+              'total_deals': 6,
+              'current_deal': 1,
+              'current_series': 1,
+              'shuffler': 3,
+              'announcer': 0,
+              'active_contract': _contractJson(contract),
+              'current_turn': 0,
+              'is_human_turn': true,
+              'must_pass': false,
+              'human_hand': <Map<String, dynamic>>[
+                leadHeart.toJson(),
+                nonHeartInHand.toJson(),
+              ],
+              'legal_plays': <Map<String, dynamic>>[
+                leadHeart.toJson(),
+                nonHeartInHand.toJson(),
+              ],
+              'opponent_card_counts': <String, int>{
+                'East': 8,
+                'South': 8,
+                'West': 8,
+              },
+              'current_trick': const <Map<String, dynamic>>[],
+              'cumulative_scores': <String, int>{
+                'North': 0,
+                'East': 0,
+                'South': 0,
+                'West': 0,
+              },
+            }, 201);
+          }
+          if (request.method == 'POST' &&
+              request.url.path ==
+                  '/api/v1/matches/m-hl-rest-${contract.slug}/play') {
+            restPlayCalls++;
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body['action'], 'play');
+            expect((body['card'] as Map<String, dynamic>)['suit'], 'Cœur');
+            return _jsonResponse(<String, dynamic>{
+              'success': true,
+              'action': 'Played D♥',
+              'bot_events': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'position': 1,
+                  'player_name': 'East (Bot)',
+                  'action': 'card_played',
+                  'card': _cardJson('Cœur', 1),
+                },
+                <String, dynamic>{
+                  'position': 2,
+                  'player_name': 'South (Bot)',
+                  'action': 'card_played',
+                  // South is void and sloughs A♠ -> North's D♥ still wins!
+                  'card': _cardJson('Pique', 8),
+                },
+                <String, dynamic>{
+                  'position': 3,
+                  'player_name': 'West (Bot)',
+                  'action': 'card_played',
+                  'card': _cardJson('Cœur', 4),
+                },
+              ],
+              'match_state': <String, dynamic>{
+                'match_id': 'm-hl-rest-${contract.slug}',
+                'mode': 'Quick (6 Deals)',
+                'category': 'offline_player',
+                'status': 'playing_deal',
+                'total_deals': 6,
+                'current_deal': 1,
+                'current_series': 1,
+                'shuffler': 3,
+                'announcer': 0,
+                'active_contract': _contractJson(contract),
+                'current_turn': 0,
+                'is_human_turn': true,
+                'must_pass': false,
+                'human_hand': <Map<String, dynamic>>[nonHeartInHand.toJson()],
+                'legal_plays': <Map<String, dynamic>>[nonHeartInHand.toJson()],
+                'opponent_card_counts': <String, int>{
+                  'East': 7,
+                  'South': 7,
+                  'West': 7,
+                },
+                'current_trick': const <Map<String, dynamic>>[],
+                'cumulative_scores': <String, int>{
+                  'North': 0,
+                  'East': 0,
+                  'South': 0,
+                  'West': 0,
+                },
+              },
+            });
+          }
+          return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+        });
+
+        final restWsClient = MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('REST fallback in test'),
+        );
+        final restController = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: mockHttpRest,
+          ),
+          wsClient: restWsClient,
+        );
+
+        expect(
+          await restController.createMatch(mode: 'quick_6', playerPosition: 0),
+          isTrue,
+        );
+        expect(await restController.playCard(leadHeart), isTrue);
+        expect(restPlayCalls, 1);
+        expect(restController.errorMessage, isNull);
+        expect(restController.lastCompletedTrick, hasLength(4));
+        // D♥ (North) beats 7♣/7♥/10♥ and sloughed A♠ (South).
+        expect(restController.lastCompletedTrickWinner, TafaronSeat.north);
+        restController.dispose();
+      }
+    });
+  });
 }

@@ -187,8 +187,7 @@ func TestPlayerBot_RoiDeCoeur_NeverPlaysKingUnlessCompelled(t *testing.T) {
 	kingOfHearts := card.Card{Suit: card.Coeur, Rank: card.Roi}
 	safeCard := card.Card{Suit: card.Coeur, Rank: card.Sept}
 
-	// Leading: Heart lead constraint prevents leading heart if holding non-hearts.
-	// But if holding only Hearts:
+	// Leading: PlayerBot avoids leading R♥ when holding another safe Heart.
 	g.Players[player.North].Hand = []card.Card{kingOfHearts, safeCard}
 	g.CurrentTurn = player.North
 
@@ -502,13 +501,12 @@ func TestFullDeal_AllBotsAutonomousSimulation(t *testing.T) {
 	}
 }
 
-func TestBots_RespectHeartsBrokenLeadRule(t *testing.T) {
+func TestBots_AllowHeartLeadInAllContracts(t *testing.T) {
 	for _, diff := range []Difficulty{DifficultyBaby, DifficultyPlayer, DifficultyExpert} {
-		for _, c := range []contract.Contract{contract.LesCoeurs, contract.RoiDeCoeur} {
+		for _, c := range []contract.Contract{contract.LesCoeurs, contract.RoiDeCoeur, contract.Salade} {
 			t.Run(diff.String()+"_"+c.String(), func(t *testing.T) {
 				g := setupTestGame(c)
 				g.CurrentTurn = player.North
-				g.HeartsBroken = false
 				g.Players[player.North].Hand = deck.Hand{
 					{Suit: card.Coeur, Rank: card.Sept},
 					{Suit: card.Pique, Rank: card.As},
@@ -516,6 +514,11 @@ func TestBots_RespectHeartsBrokenLeadRule(t *testing.T) {
 				g.Players[player.East].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Sept}}
 				g.Players[player.South].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Huit}}
 				g.Players[player.West].Hand = deck.Hand{{Suit: card.Trefle, Rank: card.Neuf}}
+
+				legal := g.GetLegalPlays(player.North)
+				if len(legal) != 2 {
+					t.Fatalf("expected 2 legal plays (including Heart) on Trick 1 lead in %v, got %d", c, len(legal))
+				}
 
 				b, err := NewBot(diff, WithSeed(7), WithSimulations(3), WithMaxDepth(1))
 				if err != nil {
@@ -525,19 +528,11 @@ func TestBots_RespectHeartsBrokenLeadRule(t *testing.T) {
 				if err != nil {
 					t.Fatalf("SelectAction failed: %v", err)
 				}
-				if act.Card.Suit == card.Coeur {
-					t.Fatalf("%s led Heart %v before Hearts were broken in %v", diff, act.Card, c)
+				if act.Type != ActionPlayCard {
+					t.Fatalf("expected ActionPlayCard, got %v", act.Type)
 				}
-
-				// Once Hearts are broken, leading a Heart is legal.
-				g.HeartsBroken = true
-				g.Players[player.North].Hand = deck.Hand{
-					{Suit: card.Coeur, Rank: card.Sept},
-					{Suit: card.Pique, Rank: card.As},
-				}
-				legal := g.GetLegalPlays(player.North)
-				if len(legal) != 2 {
-					t.Fatalf("expected 2 legal plays after Hearts broken, got %d", len(legal))
+				if err := PlayTurn(b, g, player.North); err != nil {
+					t.Fatalf("PlayTurn failed for %s in %v: %v", diff, c, err)
 				}
 			})
 		}

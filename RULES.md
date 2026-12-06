@@ -69,7 +69,7 @@
 ### 4.1 Roi de cœur (King of Hearts)
 - **Objective**: Avoid taking the King of Hearts (`Roi de cœur` / `R♥`).
 - **Scoring**: The player who takes the trick containing `R♥` receives **-40 points**. All other players receive **0 points**. Deal total: **-40**.
-- **Heart Lead Restriction**: A player **cannot lead a trick with a Heart** (`Cœur`) unless their hand contains **only Hearts**.
+- **Lead Restriction**: None. The leader may open with any suit (including Hearts).
 - **Following Suit**: If a Heart is led, any player holding Hearts must follow suit. If a player holds `R♥` as their only Heart, they are required to play it.
 - **Void Play**: If a player has no cards in the led suit, they may slough any card, including `R♥`.
 
@@ -86,7 +86,7 @@
 ### 4.4 Les cœurs (Hearts)
 - **Objective**: Avoid taking Heart cards.
 - **Scoring**: Each Heart taken awards **-5 points**. 8 Hearts total = **-40 points**. The `R♥` is scored as a normal Heart (-5 pts).
-- **Heart Lead Restriction**: A player **cannot lead a trick with a Heart** unless their hand contains **only Hearts**.
+- **Lead Restriction**: None. The leader may open with any suit (including Hearts).
 
 ### 4.5 Réussite (Domino / Fan Tan)
 - **Objective**: Shed all cards in hand as quickly as possible. This contract does not use tricks or trick-taking rules.
@@ -120,7 +120,7 @@
   - King of Hearts: -40 pts
 - **King of Hearts in Salade**: The player taking `R♥` takes **-45 points** from that single card (-40 for King of Hearts + -5 for Heart).
 - **Total Deal Points**: **-160 points**.
-- **Heart Lead Restriction**: Same as Roi de cœur and Les cœurs—cannot lead Hearts unless holding only Hearts.
+- **Lead Restriction**: None. The leader may open with any suit (including Hearts).
 
 ---
 
@@ -130,10 +130,8 @@
 2. **Follow Suit**: Players must follow the suit of the lead card if able.
 3. **Sloughing (Jeu libre)**: If unable to follow suit, a player may discard any card from their hand.
 4. **Resolution**: The trick is won by the highest card of the **led suit**. Because there are no trumps, a card of another suit can never win the trick.
-5. **Heart Lead Constraint**:
-   - Applies to: `RoiDeCoeur`, `LesCoeurs`, and `Salade`.
-   - Engine must reject leading a Heart if the player holds at least one non-Heart card.
-   - If the player holds strictly Hearts (`HasOnlySuit(card.Coeur)`), leading a Heart is allowed.
+5. **No Heart Lead Restriction**:
+   - Leading a Heart (`Cœur`) is allowed on any trick across all trick-taking contracts (`RoiDeCoeur`, `LesPlis`, `LesDames`, `LesCoeurs`, and `Salade`), even when the leader holds non-Heart cards.
 
 ---
 
@@ -164,15 +162,8 @@ These invariants must be satisfied by the engine and verified by automated tests
 ## 7. Engine Configuration & Resolved Defaults
 
 ```go
-// Hearts lead restriction contracts
-HeartsLeadForbiddenContracts = []contract.Contract{
-    contract.RoiDeCoeur,
-    contract.LesCoeurs,
-    contract.Salade,
-}
-
-// Heart lead exception: allowed if and only if player hand contains only Hearts
-HeartsLeadAllowedIfOnlyHearts = true
+// Hearts lead restriction contracts (empty: leading Hearts is allowed in all contracts)
+HeartsLeadForbiddenContracts = []contract.Contract{}
 
 // Reussite scoring distribution
 ReussiteScores = [4]int{200, 120, 0, 0}
