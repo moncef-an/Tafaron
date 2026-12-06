@@ -113,6 +113,11 @@ class MatchController extends ChangeNotifier {
   int _matchSessionGeneration = 0;
   bool _actionInFlight = false;
   String? _errorMessage;
+  String? _rulesError;
+  String? _statsError;
+  String? _historyError;
+  String? _matchDetailError;
+  String? _roomsError;
   bool _wsConnected = false;
   bool _disposed = false;
 
@@ -133,6 +138,11 @@ class MatchController extends ChangeNotifier {
 
   bool get isBusy => _busyOperations > 0;
   String? get errorMessage => _errorMessage;
+  String? get rulesError => _rulesError;
+  String? get statsError => _statsError;
+  String? get historyError => _historyError;
+  String? get matchDetailError => _matchDetailError;
+  String? get roomsError => _roomsError;
   bool get wsConnected => _wsConnected;
   bool get isDisposed => _disposed;
 
@@ -179,12 +189,59 @@ class MatchController extends ChangeNotifier {
     return Map<String, int>.unmodifiable(delta);
   }
 
-  /// Clears any displayed [errorMessage].
+  /// Clears any displayed [errorMessage] and scoped feature errors.
   void clearError() {
-    if (_disposed || _errorMessage == null) {
+    if (_disposed ||
+        (_errorMessage == null &&
+            _rulesError == null &&
+            _statsError == null &&
+            _historyError == null &&
+            _matchDetailError == null &&
+            _roomsError == null)) {
       return;
     }
     _errorMessage = null;
+    _rulesError = null;
+    _statsError = null;
+    _historyError = null;
+    _matchDetailError = null;
+    _roomsError = null;
+    _notifySafely();
+  }
+
+  /// Clears scoped feature errors without clearing active match [errorMessage].
+  void clearFeatureErrors() {
+    if (_disposed ||
+        (_rulesError == null &&
+            _statsError == null &&
+            _historyError == null &&
+            _matchDetailError == null &&
+            _roomsError == null)) {
+      return;
+    }
+    _rulesError = null;
+    _statsError = null;
+    _historyError = null;
+    _matchDetailError = null;
+    _roomsError = null;
+    _notifySafely();
+  }
+
+  /// Clears [statsError].
+  void clearStatsError() {
+    if (_disposed || _statsError == null) {
+      return;
+    }
+    _statsError = null;
+    _notifySafely();
+  }
+
+  /// Clears [historyError].
+  void clearHistoryError() {
+    if (_disposed || _historyError == null) {
+      return;
+    }
+    _historyError = null;
     _notifySafely();
   }
 
@@ -448,7 +505,7 @@ class MatchController extends ChangeNotifier {
       return const <RoomModel>[];
     }
     _beginBusy();
-    _errorMessage = null;
+    _roomsError = null;
     _notifySafely();
 
     try {
@@ -462,12 +519,12 @@ class MatchController extends ChangeNotifier {
       return rooms;
     } on ApiException catch (e) {
       if (!_disposed) {
-        _errorMessage = e.displayMessage;
+        _roomsError = e.displayMessage;
       }
       return const <RoomModel>[];
     } catch (e) {
       if (!_disposed) {
-        _errorMessage = e.toString();
+        _roomsError = e.toString();
       }
       return const <RoomModel>[];
     } finally {
@@ -782,7 +839,7 @@ class MatchController extends ChangeNotifier {
       return null;
     }
     _beginBusy();
-    _errorMessage = null;
+    _rulesError = null;
     _notifySafely();
     try {
       final loaded = await _apiClient.getRules();
@@ -793,12 +850,12 @@ class MatchController extends ChangeNotifier {
       return loaded;
     } on ApiException catch (e) {
       if (!_disposed) {
-        _errorMessage = e.displayMessage;
+        _rulesError = e.displayMessage;
       }
       return null;
     } catch (e) {
       if (!_disposed) {
-        _errorMessage = e.toString();
+        _rulesError = e.toString();
       }
       return null;
     } finally {
@@ -817,7 +874,7 @@ class MatchController extends ChangeNotifier {
     }
     final targetPlayer = playerId ?? defaultPlayerId;
     _beginBusy();
-    _errorMessage = null;
+    _statsError = null;
     _notifySafely();
     try {
       final List<PlayerStatsModel> loaded;
@@ -841,12 +898,12 @@ class MatchController extends ChangeNotifier {
       return loaded;
     } on ApiException catch (e) {
       if (!_disposed) {
-        _errorMessage = e.displayMessage;
+        _statsError = e.displayMessage;
       }
       return const <PlayerStatsModel>[];
     } catch (e) {
       if (!_disposed) {
-        _errorMessage = e.toString();
+        _statsError = e.toString();
       }
       return const <PlayerStatsModel>[];
     } finally {
@@ -866,7 +923,7 @@ class MatchController extends ChangeNotifier {
     }
     final targetPlayer = playerId ?? defaultPlayerId;
     _beginBusy();
-    _errorMessage = null;
+    _historyError = null;
     _notifySafely();
     try {
       final loaded = List<MatchSummaryModel>.unmodifiable(
@@ -883,12 +940,12 @@ class MatchController extends ChangeNotifier {
       return loaded;
     } on ApiException catch (e) {
       if (!_disposed) {
-        _errorMessage = e.displayMessage;
+        _historyError = e.displayMessage;
       }
       return const <MatchSummaryModel>[];
     } catch (e) {
       if (!_disposed) {
-        _errorMessage = e.toString();
+        _historyError = e.toString();
       }
       return const <MatchSummaryModel>[];
     } finally {
@@ -903,7 +960,7 @@ class MatchController extends ChangeNotifier {
       return null;
     }
     _beginBusy();
-    _errorMessage = null;
+    _matchDetailError = null;
     _notifySafely();
     try {
       final detail = await _apiClient.getMatchHistory(matchId);
@@ -914,12 +971,12 @@ class MatchController extends ChangeNotifier {
       return detail;
     } on ApiException catch (e) {
       if (!_disposed) {
-        _errorMessage = e.displayMessage;
+        _matchDetailError = e.displayMessage;
       }
       return null;
     } catch (e) {
       if (!_disposed) {
-        _errorMessage = e.toString();
+        _matchDetailError = e.toString();
       }
       return null;
     } finally {
