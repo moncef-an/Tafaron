@@ -1221,16 +1221,16 @@ class _GameTableScreenState extends State<GameTableScreen>
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: Column(
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                buildBadge(leftSeat, compact: true),
-                const SizedBox(width: 6),
-                buildBadge(topSeat, compact: true),
-                const SizedBox(width: 6),
-                buildBadge(rightSeat, compact: true),
+                Expanded(child: buildBadge(leftSeat, compact: true)),
+                const SizedBox(width: 4),
+                Expanded(child: buildBadge(topSeat, compact: true)),
+                const SizedBox(width: 4),
+                Expanded(child: buildBadge(rightSeat, compact: true)),
               ],
             ),
           ),

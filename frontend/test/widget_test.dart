@@ -10,8 +10,10 @@ import 'package:tafaron_app/models/tafaron_models.dart';
 import 'package:tafaron_app/services/api_client.dart';
 import 'package:tafaron_app/services/match_ws_client.dart';
 import 'package:tafaron_app/state/match_controller.dart';
+import 'package:tafaron_app/theme/tafaron_theme.dart';
 import 'package:tafaron_app/widgets/playing_card.dart';
 import 'package:tafaron_app/widgets/reussite_board_view.dart';
+import 'package:tafaron_app/widgets/seat_badge.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeWebSocketSink extends Fake implements WebSocketSink {
@@ -1820,6 +1822,141 @@ void main() {
           (playedCardMsg!['card'] as Map<String, dynamic>)['rank'],
           equals(1),
         );
+      }
+    },
+  );
+
+  testWidgets(
+    'Compact SeatBadgeWidget stress test at 112px width renders without overflow',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 112,
+                child: const SeatBadgeWidget(
+                  playerName: 'AlexandrineDeLaTour1',
+                  seatLabel: 'North',
+                  cardCount: 8,
+                  isAnnouncer: true,
+                  isCurrentTurn: true,
+                  score: -1200,
+                  isCompact: true,
+                  statusText: 'Chose Roi de cœur',
+                  lastDelta: -160,
+                  capturedBadges: <String>['R♥', 'D♠', 'D♥', 'D♦', 'D♣'],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SeatBadgeWidget), findsOneWidget);
+      expect(find.text('AlexandrineDeLaTour1'), findsOneWidget);
+      expect(find.text('-1200'), findsOneWidget);
+      expect(find.text('-160'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Opponent SeatBadgeWidgets fit on narrow mobile viewports (393x852 and 360x740) without horizontal SingleChildScrollView clipping',
+    (WidgetTester tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final size in const <Size>[Size(393, 852), Size(360, 740)]) {
+        await tester.binding.setSurfaceSize(size);
+
+        final initialState = <String, dynamic>{
+          'match_id': 'match-badges-${size.width.toInt()}',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'playing_deal',
+          'total_deals': 6,
+          'current_deal': 1,
+          'current_series': 1,
+          'shuffler': 0,
+          'announcer': 1,
+          'active_contract': _contractRuleJson(TafaronContract.salade),
+          'unplayed_contracts': <String>['Réussite'],
+          'current_turn': 0,
+          'is_human_turn': false,
+          'must_pass': false,
+          'human_hand': <Map<String, dynamic>>[
+            _cardJson('Trèfle', 1),
+            _cardJson('Pique', 8),
+          ],
+          'legal_plays': null,
+          'opponent_card_counts': <String, int>{
+            'North': 8,
+            'East': 8,
+            'West': 8,
+          },
+          'current_trick': const <Map<String, dynamic>>[],
+          'cumulative_scores': <String, int>{
+            'North': -160,
+            'East': 200,
+            'South': 0,
+            'West': -40,
+          },
+        };
+
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: MockClient(
+              (_) async => _jsonResponse(initialState, 201),
+            ),
+          ),
+          wsClient: MatchWsClient(
+            baseUrl: 'http://localhost:8080',
+            channelFactory: (_) =>
+                _FakeWebSocketChannel(onClientMessage: (_, _) {}),
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.createMatch(playerPosition: TafaronSeat.south);
+        await tester.pumpWidget(TafaronApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        // No horizontal SingleChildScrollView should wrap the opponent badges.
+        final horizontalScrollViews = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal &&
+              find
+                  .descendant(
+                    of: find.byWidget(w),
+                    matching: find.byType(SeatBadgeWidget),
+                  )
+                  .evaluate()
+                  .isNotEmpty,
+        );
+        expect(horizontalScrollViews, findsNothing);
+
+        // Human is South (2); opponents are West (3), North (0), East (1).
+        for (final seat in const <int>[3, 0, 1]) {
+          final badgeFinder = find.byKey(Key('seat_badge_$seat'));
+          expect(badgeFinder, findsOneWidget);
+          final rect = tester.getRect(badgeFinder);
+          expect(
+            rect.left,
+            greaterThanOrEqualTo(0.0),
+            reason: 'Seat badge $seat clipped on left at $size',
+          );
+          expect(
+            rect.right,
+            lessThanOrEqualTo(size.width),
+            reason: 'Seat badge $seat clipped on right at $size',
+          );
+        }
       }
     },
   );
