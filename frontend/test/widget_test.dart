@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tafaron_app/main.dart';
 import 'package:tafaron_app/models/tafaron_models.dart';
+import 'package:tafaron_app/screens/stats_history_screen.dart';
 import 'package:tafaron_app/services/api_client.dart';
 import 'package:tafaron_app/services/match_ws_client.dart';
 import 'package:tafaron_app/state/match_controller.dart';
@@ -2300,6 +2301,113 @@ void main() {
       expect(textWidget.maxLines, 1);
       expect(textWidget.softWrap, isFalse);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'StatsHistoryScreen calls getPlayerStats once on refresh when stats fails and history succeeds',
+    (WidgetTester tester) async {
+      var statsCalls = 0;
+      var historyCalls = 0;
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/stats/human-1') {
+              statsCalls++;
+              return _jsonResponse(<String, dynamic>{
+                'error': 'stats backend failed',
+              }, 500);
+            }
+            if (request.url.path == '/api/v1/history/players/human-1') {
+              historyCalls++;
+              return http.Response(jsonEncode(<Map<String, dynamic>>[]), 200);
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'not_found'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) =>
+              _FakeWebSocketChannel(onClientMessage: (_, _) {}),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: StatsHistoryScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(statsCalls, 1);
+      expect(historyCalls, 1);
+      expect(find.text('stats backend failed'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('refresh_stats_history_button')));
+      await tester.pumpAndSettle();
+
+      expect(statsCalls, 2);
+      expect(historyCalls, 2);
+      expect(find.text('stats backend failed'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'LobbyScreen expands collapsed server settings and shows error when invalid backend URL blocks an action',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      MatchController buildControllerForUrl(String baseUrl) {
+        return MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: baseUrl,
+            httpClient: MockClient((_) async {
+              return _jsonResponse(<String, dynamic>{'error': 'unused'}, 404);
+            }),
+          ),
+          wsClient: MatchWsClient(
+            baseUrl: baseUrl,
+            channelFactory: (_) => throw StateError('REST fallback in test'),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        TafaronApp(
+          initialBaseUrl: 'http://localhost:8080',
+          controllerBuilder: buildControllerForUrl,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open server settings, enter an invalid URL, then collapse settings again.
+      await tester.ensureVisible(
+        find.byKey(const Key('server_settings_toggle')),
+      );
+      await tester.tap(find.byKey(const Key('server_settings_toggle')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('backend_url_field')),
+        'http://',
+      );
+      await tester.tap(find.byKey(const Key('server_settings_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('backend_url_field')), findsNothing);
+
+      // Tapping Start Match should expand server settings and surface the error.
+      await tester.ensureVisible(find.byKey(const Key('start_match_button')));
+      await tester.tap(find.byKey(const Key('start_match_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('backend_url_field')), findsOneWidget);
+      expect(
+        find.textContaining('Invalid server URL:'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(find.byType(SnackBar), findsOneWidget);
     },
   );
 }
