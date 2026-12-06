@@ -1679,4 +1679,148 @@ void main() {
       expect(find.text('-40'), findsWidgets);
     },
   );
+
+  testWidgets(
+    '8-card hand fits on narrow mobile viewports (393x852 and 360x740) without horizontal clipping or overflow',
+    (WidgetTester tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final eightCards = <Map<String, dynamic>>[
+        _cardJson('Trèfle', 1), // 7♣
+        _cardJson('Trèfle', 2), // 8♣
+        _cardJson('Cœur', 3), // 9♥
+        _cardJson('Cœur', 4), // 10♥
+        _cardJson('Carreau', 5), // V♦
+        _cardJson('Carreau', 6), // D♦
+        _cardJson('Pique', 7), // R♠
+        _cardJson('Pique', 8), // A♠
+      ];
+
+      for (final size in const <Size>[Size(393, 852), Size(360, 740)]) {
+        await tester.binding.setSurfaceSize(size);
+
+        final initialState = <String, dynamic>{
+          'match_id': 'match-mobile-${size.width.toInt()}',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'playing_deal',
+          'total_deals': 6,
+          'current_deal': 1,
+          'current_series': 1,
+          'shuffler': 0,
+          'announcer': 2,
+          'active_contract': _contractRuleJson(TafaronContract.lesPlis),
+          'unplayed_contracts': <String>['Les dames'],
+          'current_turn': 2,
+          'is_human_turn': true,
+          'must_pass': false,
+          'human_hand': eightCards,
+          'legal_plays': <Map<String, dynamic>>[
+            _cardJson('Trèfle', 1),
+            _cardJson('Pique', 8),
+          ],
+          'opponent_card_counts': <String, int>{
+            'North': 8,
+            'East': 8,
+            'West': 8,
+          },
+          'current_trick': const <Map<String, dynamic>>[],
+          'cumulative_scores': <String, int>{
+            'North': 0,
+            'East': 0,
+            'South': 0,
+            'West': 0,
+          },
+        };
+
+        final afterPlayState = <String, dynamic>{
+          ...initialState,
+          'is_human_turn': false,
+          'current_turn': 3,
+          'human_hand': eightCards.sublist(1),
+          'legal_plays': null,
+          'current_trick': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'position': 2,
+              'player': 'You',
+              'card': _cardJson('Trèfle', 1),
+            },
+          ],
+        };
+
+        Map<String, dynamic>? playedCardMsg;
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: MockClient(
+              (_) async => _jsonResponse(initialState, 201),
+            ),
+          ),
+          wsClient: MatchWsClient(
+            baseUrl: 'http://localhost:8080',
+            channelFactory: (_) => _FakeWebSocketChannel(
+              onClientMessage: (msg, channel) {
+                if (msg['type'] == 'play_action') {
+                  playedCardMsg = msg;
+                  channel.pushJson(<String, dynamic>{
+                    'type': 'action_result',
+                    'action': 'play_action',
+                    'bot_events': const <Map<String, dynamic>>[],
+                    'match_state': afterPlayState,
+                  });
+                }
+              },
+            ),
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.createMatch(playerPosition: TafaronSeat.south);
+        await tester.pumpWidget(TafaronApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        final handTrayFinder = find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_HumanHandTray',
+        );
+        expect(handTrayFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: handTrayFinder,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsNothing,
+        );
+
+        for (final cardJson in eightCards) {
+          final short = cardJson['short'] as String;
+          final cardFinder = find.byKey(Key('hand_card_$short'));
+          expect(cardFinder, findsOneWidget);
+          final rect = tester.getRect(cardFinder);
+          expect(
+            rect.left,
+            greaterThanOrEqualTo(0.0),
+            reason: 'Card $short clipped on left at $size',
+          );
+          expect(
+            rect.right,
+            lessThanOrEqualTo(size.width),
+            reason: 'Card $short clipped on right at $size',
+          );
+        }
+
+        // Tap leftmost card (7♣) to verify unobstructed hit-testing despite overlap.
+        await tester.tap(find.byKey(const Key('hand_card_7♣')));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(playedCardMsg, isNotNull);
+        expect(
+          (playedCardMsg!['card'] as Map<String, dynamic>)['rank'],
+          equals(1),
+        );
+      }
+    },
+  );
 }

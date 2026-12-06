@@ -2359,6 +2359,20 @@ class _HumanHandTray extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isCompactCards = constraints.maxWidth < 600;
+          final cardW = isCompactCards ? 52.0 : 68.0;
+          final cardH = isCompactCards ? 76.0 : 98.0;
+          final usableW = constraints.maxWidth - 4.0;
+          final idealGap = isCompactCards ? 4.0 : 8.0;
+          final n = sortedHand.length;
+          final stepX = n <= 1
+              ? 0.0
+              : math
+                    .min(cardW + idealGap, (usableW - cardW) / (n - 1))
+                    .clamp(28.0, cardW + idealGap);
+          final handW = n <= 1 ? cardW : (n - 1) * stepX + cardW;
+          const topClearance = 20.0;
+          const bottomClearance = 8.0;
+
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2387,7 +2401,7 @@ class _HumanHandTray extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               if (sortedHand.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -2399,24 +2413,30 @@ class _HumanHandTray extends StatelessWidget {
                   ),
                 )
               else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(top: 14, bottom: 2),
-                  child: AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                Center(
+                  child: SizedBox(
+                    width: handW,
+                    height: cardH + topClearance + bottomClearance,
+                    child: Stack(
+                      clipBehavior: Clip.none,
                       children: [
-                        for (var i = 0; i < sortedHand.length; i++) ...[
-                          _buildHandCard(
-                            card: sortedHand[i],
-                            isActivePlayTurn: isActivePlayTurn,
-                            isCompactCards: isCompactCards,
+                        for (var i = 0; i < sortedHand.length; i++)
+                          AnimatedPositioned(
+                            key: ValueKey(
+                              'pos_${sortedHand[i].effectiveShort}',
+                            ),
+                            left: i * stepX,
+                            top: topClearance,
+                            duration: const Duration(milliseconds: 170),
+                            curve: Curves.easeOutCubic,
+                            child: _buildHandCard(
+                              card: sortedHand[i],
+                              isActivePlayTurn: isActivePlayTurn,
+                              isCompactCards: isCompactCards,
+                              cardWidth: cardW,
+                              cardHeight: cardH,
+                            ),
                           ),
-                          if (i < sortedHand.length - 1)
-                            SizedBox(width: isCompactCards ? 5 : 8),
-                        ],
                       ],
                     ),
                   ),
@@ -2432,6 +2452,8 @@ class _HumanHandTray extends StatelessWidget {
     required CardModel card,
     required bool isActivePlayTurn,
     required bool isCompactCards,
+    required double cardWidth,
+    required double cardHeight,
   }) {
     final isLegal = isActivePlayTurn && state.isCardLegal(card);
     final isDimmed = isActivePlayTurn && !isLegal;
@@ -2451,6 +2473,8 @@ class _HumanHandTray extends StatelessWidget {
         isPlayable: isLegal,
         isDimmed: isDimmed,
         isCompact: isCompactCards,
+        width: cardWidth,
+        height: cardHeight,
         onTap: (isLegal && !controller.isBusy && !isInteractionLocked)
             ? () => onPlayCard(card)
             : null,
