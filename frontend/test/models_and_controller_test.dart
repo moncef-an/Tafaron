@@ -1622,9 +1622,11 @@ void main() {
 
         final failedRules = await controller.loadRules();
         expect(failedRules, isNull);
-        expect(controller.errorMessage, 'maintenance');
+        expect(controller.rulesError, 'maintenance');
+        expect(controller.errorMessage, isNull);
         expect(controller.isBusy, isFalse);
         controller.clearError();
+        expect(controller.rulesError, isNull);
         expect(controller.errorMessage, isNull);
 
         expect(requestedPaths, contains('/api/v1/stats/human-1'));
@@ -2209,5 +2211,81 @@ void main() {
         expect(controller.matchState?.matchId, 'match-online-1');
       },
     );
+
+    test('scoped feature errors: loadHistory succeeding does not clear statsError and vice versa', () async {
+      var failStats = true;
+      var failHistory = false;
+
+      final mockHttp = MockClient((request) async {
+        if (request.url.path == '/api/v1/stats/human-1') {
+          if (failStats) {
+            return _jsonResponse(<String, dynamic>{
+              'error': 'stats service down',
+            }, 500);
+          }
+          return http.Response(
+            jsonEncode(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'player_id': 'human-1',
+                'category': 'offline_player',
+                'matches_played': 2,
+                'matches_won': 1,
+                'deals_played': 12,
+                'total_points': 40,
+                'best_score': 80,
+                'avg_points_per_deal': 3.3,
+                'avg_points_per_match': 20.0,
+                'win_rate': 50.0,
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v1/history/players/human-1') {
+          if (failHistory) {
+            return _jsonResponse(<String, dynamic>{
+              'error': 'history service down',
+            }, 500);
+          }
+          return http.Response(jsonEncode(<Map<String, dynamic>>[]), 200);
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'not_found'}, 404);
+      });
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.loadStats();
+      expect(controller.statsError, 'stats service down');
+      expect(controller.historyError, isNull);
+
+      // loadHistory() succeeding must not overwrite or clear statsError.
+      await controller.loadHistory();
+      expect(controller.historyError, isNull);
+      expect(controller.statsError, 'stats service down');
+
+      // Vice versa: loadStats() succeeding must not clear historyError.
+      failStats = false;
+      failHistory = true;
+      await controller.loadHistory();
+      expect(controller.historyError, 'history service down');
+
+      await controller.loadStats();
+      expect(controller.statsError, isNull);
+      expect(controller.historyError, 'history service down');
+
+      controller.clearFeatureErrors();
+      expect(controller.statsError, isNull);
+      expect(controller.historyError, isNull);
+    });
   });
 }
