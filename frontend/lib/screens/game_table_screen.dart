@@ -2511,87 +2511,94 @@ class _ContractAnnouncementBanner extends StatelessWidget {
       child: ColoredBox(
         color: Colors.black.withValues(alpha: 0.36),
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Card(
-              key: const Key('contract_announcement_banner'),
-              elevation: 12,
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: palette.brassGold, width: 1.8),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 18,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Card(
+                key: const Key('contract_announcement_banner'),
+                elevation: 12,
+                margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(color: palette.brassGold, width: 1.8),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.workspace_premium_rounded,
-                          size: 20,
-                          color: palette.brassBright,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          isHumanAnnouncer
-                              ? 'You announce'
-                              : '$announcerName announces',
-                          style: theme.textTheme.labelLarge?.copyWith(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 18,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 20,
                             color: palette.brassBright,
-                            fontWeight: FontWeight.w700,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              isHumanAnnouncer
+                                  ? 'You announce'
+                                  : '$announcerName announces',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: palette.brassBright,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        info.contract.name,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ptsColor.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: ptsColor.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          ptsLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: ptsColor,
+                          ),
+                        ),
+                      ),
+                      if (info.contract.description.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          info.contract.description,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      info.contract.name,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ptsColor.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: ptsColor.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: Text(
-                        ptsLabel,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: ptsColor,
-                        ),
-                      ),
-                    ),
-                    if (info.contract.description.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        info.contract.description,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -2749,6 +2756,8 @@ class _DealScoreRow extends StatelessWidget {
             flex: 3,
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: highlight ? FontWeight.w800 : FontWeight.w500,
               ),
@@ -2819,7 +2828,7 @@ class _MatchFinishedOverlay extends StatelessWidget {
                 side: BorderSide(color: palette.brassGold, width: 1.8),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2887,6 +2896,8 @@ class _MatchFinishedOverlay extends StatelessWidget {
                               child: Text(
                                 '${entry.playerName} · ${entry.seatName}'
                                 '${entry.position == humanPos ? ' (You)' : ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontWeight:
                                       entry.position == humanPos ||
@@ -2896,6 +2907,7 @@ class _MatchFinishedOverlay extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               entry.score > 0
                                   ? '+${entry.score}'
@@ -2923,26 +2935,61 @@ class _MatchFinishedOverlay extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const Key('match_finished_stats_button'),
-                            onPressed: onOpenStats,
-                            icon: const Icon(Icons.bar_chart_rounded),
-                            label: const Text('Stats & History'),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final buttonStyle = OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const Key('back_to_lobby_button'),
-                            onPressed: controller.leaveMatch,
-                            icon: const Icon(Icons.home_outlined),
-                            label: const Text('Back to Lobby'),
+                        );
+                        final statsButton = OutlinedButton.icon(
+                          key: const Key('match_finished_stats_button'),
+                          style: buttonStyle,
+                          onPressed: onOpenStats,
+                          icon: const Icon(Icons.bar_chart_rounded),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Stats & History',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
-                        ),
-                      ],
+                        );
+                        final backButton = OutlinedButton.icon(
+                          key: const Key('back_to_lobby_button'),
+                          style: buttonStyle,
+                          onPressed: controller.leaveMatch,
+                          icon: const Icon(Icons.home_outlined),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Back to Lobby',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                        );
+
+                        if (constraints.maxWidth < 320) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              statsButton,
+                              const SizedBox(height: 8),
+                              backButton,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: statsButton),
+                            const SizedBox(width: 8),
+                            Expanded(child: backButton),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
