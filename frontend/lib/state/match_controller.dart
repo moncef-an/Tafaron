@@ -36,11 +36,15 @@ class _WsOutcome {
 /// Manages active match state, WebSocket streaming with automatic REST fallback,
 /// deal score delta calculation, completed trick reconstruction, and metadata loading.
 class MatchController extends ChangeNotifier {
+  static const Duration _maxWsReconnectDelay = Duration(seconds: 16);
+
   factory MatchController({
     TafaronApiClient? apiClient,
     MatchWsClient? wsClient,
     String defaultPlayerId = TafaronApiClient.defaultPlayerId,
     Duration actionTimeout = const Duration(seconds: 10),
+    Duration wsReconnectBaseDelay = const Duration(seconds: 1),
+    int maxWsReconnectAttempts = 5,
   }) {
     final effectiveApi = apiClient ?? TafaronApiClient();
     final effectiveWs =
@@ -52,6 +56,8 @@ class MatchController extends ChangeNotifier {
       wsClient == null,
       defaultPlayerId,
       actionTimeout,
+      wsReconnectBaseDelay,
+      maxWsReconnectAttempts,
     );
   }
 
@@ -62,6 +68,8 @@ class MatchController extends ChangeNotifier {
     this._ownsWsClient,
     this.defaultPlayerId,
     this._actionTimeout,
+    this._wsReconnectBaseDelay,
+    this._maxWsReconnectAttempts,
   ) {
     _wsSubscription = _wsClient.events.listen(_onWsEvent);
     _wsConnected = _wsClient.isConnected;
@@ -72,10 +80,17 @@ class MatchController extends ChangeNotifier {
   final MatchWsClient _wsClient;
   final bool _ownsWsClient;
   final Duration _actionTimeout;
+  final Duration _wsReconnectBaseDelay;
+  final int _maxWsReconnectAttempts;
   final String defaultPlayerId;
 
   StreamSubscription<WsInboundEvent>? _wsSubscription;
   _PendingWsWaiter? _pendingWsWaiter;
+  Timer? _wsReconnectTimer;
+  int _wsReconnectAttempts = 0;
+  bool _wsReconnectInFlight = false;
+  bool _intentionalWsDisconnect = false;
+  bool _autoReconnectEligible = false;
 
   MatchStateModel? _matchState;
   RulesModel? _rules;
@@ -191,7 +206,15 @@ class MatchController extends ChangeNotifier {
     _notifySafely();
 
     try {
-      await _wsClient.disconnect(emitDisconnected: false);
+      _cancelWsReconnectTimer();
+      _wsReconnectAttempts = 0;
+      _autoReconnectEligible = false;
+      _intentionalWsDisconnect = true;
+      try {
+        await _wsClient.disconnect(emitDisconnected: false);
+      } finally {
+        _intentionalWsDisconnect = false;
+      }
       if (_disposed || generation != _matchSessionGeneration) {
         return false;
       }
@@ -261,7 +284,15 @@ class MatchController extends ChangeNotifier {
 
   Future<bool> _attachToMatchInternal(String matchId) async {
     final generation = ++_matchSessionGeneration;
-    await _wsClient.disconnect(emitDisconnected: false);
+    _cancelWsReconnectTimer();
+    _wsReconnectAttempts = 0;
+    _autoReconnectEligible = false;
+    _intentionalWsDisconnect = true;
+    try {
+      await _wsClient.disconnect(emitDisconnected: false);
+    } finally {
+      _intentionalWsDisconnect = false;
+    }
     if (_disposed || generation != _matchSessionGeneration) {
       return false;
     }
@@ -279,15 +310,17 @@ class MatchController extends ChangeNotifier {
     return !_disposed && generation == _matchSessionGeneration;
   }
 
-  /// Attempts to (re)connect the WebSocket for the active match.
+  /// Attempts to (re)connect the WebSocket for the active match and syncs state.
   Future<bool> reconnectWebSocket() async {
     final matchId = _matchState?.matchId;
     if (_disposed || matchId == null || matchId.isEmpty) {
       return false;
     }
-    await _connectWsBestEffort(matchId);
+    _cancelWsReconnectTimer();
+    final generation = _matchSessionGeneration;
+    await _reconnectAndSyncState(matchId: matchId, generation: generation);
     _notifySafely();
-    return _wsConnected;
+    return !_disposed && generation == _matchSessionGeneration && _wsConnected;
   }
 
   /// Disconnects from the active match and clears match state.
@@ -296,8 +329,16 @@ class MatchController extends ChangeNotifier {
       return;
     }
     final generation = ++_matchSessionGeneration;
+    _cancelWsReconnectTimer();
+    _wsReconnectAttempts = 0;
+    _autoReconnectEligible = false;
+    _intentionalWsDisconnect = true;
     _cancelPendingWaiterWithFallback(shouldFallbackToRest: false);
-    await _wsClient.disconnect(emitDisconnected: false);
+    try {
+      await _wsClient.disconnect(emitDisconnected: false);
+    } finally {
+      _intentionalWsDisconnect = false;
+    }
     if (_disposed || generation != _matchSessionGeneration) {
       return;
     }
@@ -996,8 +1037,16 @@ class MatchController extends ChangeNotifier {
         final connected = status == WsConnectionStatus.connected;
         final changed = _wsConnected != connected;
         _wsConnected = connected;
-        if (!connected) {
+        if (connected) {
+          _autoReconnectEligible = true;
+          _wsReconnectAttempts = 0;
+          _cancelWsReconnectTimer();
+        } else {
           _cancelPendingWaiterWithFallback();
+          if (status == WsConnectionStatus.disconnected ||
+              status == WsConnectionStatus.error) {
+            _scheduleWsReconnectIfNeeded();
+          }
         }
         if (changed) {
           _notifySafely();
@@ -1031,6 +1080,7 @@ class MatchController extends ChangeNotifier {
         if (isTransportError) {
           _wsConnected = false;
           _cancelPendingWaiterWithFallback();
+          _scheduleWsReconnectIfNeeded();
           _notifySafely();
           return;
         }
@@ -1216,6 +1266,101 @@ class MatchController extends ChangeNotifier {
     _lastCompletedTrickWinner = null;
   }
 
+  void _cancelWsReconnectTimer() {
+    _wsReconnectTimer?.cancel();
+    _wsReconnectTimer = null;
+  }
+
+  void _scheduleWsReconnectIfNeeded() {
+    if (_disposed ||
+        _intentionalWsDisconnect ||
+        !_autoReconnectEligible ||
+        _wsReconnectInFlight) {
+      return;
+    }
+    final state = _matchState;
+    if (state == null || state.isMatchFinished) {
+      return;
+    }
+    if (_wsReconnectTimer != null && _wsReconnectTimer!.isActive) {
+      return;
+    }
+    if (_wsReconnectAttempts >= _maxWsReconnectAttempts) {
+      return;
+    }
+
+    final attempt = _wsReconnectAttempts;
+    _wsReconnectAttempts++;
+    final shift = attempt.clamp(0, 30);
+    final rawDelay = _wsReconnectBaseDelay * (1 << shift);
+    final delay = rawDelay > _maxWsReconnectDelay
+        ? _maxWsReconnectDelay
+        : rawDelay;
+
+    final generation = _matchSessionGeneration;
+    final matchId = state.matchId;
+
+    _wsReconnectTimer = Timer(delay, () {
+      _wsReconnectTimer = null;
+      unawaited(
+        _performAutoReconnect(matchId: matchId, generation: generation),
+      );
+    });
+  }
+
+  Future<void> _performAutoReconnect({
+    required String matchId,
+    required int generation,
+  }) async {
+    if (_disposed ||
+        _intentionalWsDisconnect ||
+        generation != _matchSessionGeneration) {
+      return;
+    }
+    final state = _matchState;
+    if (state == null || state.matchId != matchId || state.isMatchFinished) {
+      return;
+    }
+
+    await _reconnectAndSyncState(matchId: matchId, generation: generation);
+
+    if (!_disposed &&
+        !_intentionalWsDisconnect &&
+        generation == _matchSessionGeneration &&
+        !_wsConnected) {
+      _scheduleWsReconnectIfNeeded();
+    }
+  }
+
+  Future<void> _reconnectAndSyncState({
+    required String matchId,
+    required int generation,
+  }) async {
+    _wsReconnectInFlight = true;
+    try {
+      await _connectWsBestEffort(matchId);
+      if (_disposed ||
+          _intentionalWsDisconnect ||
+          generation != _matchSessionGeneration) {
+        return;
+      }
+
+      if (_wsConnected && _wsClient.isConnected) {
+        _wsReconnectAttempts = 0;
+        try {
+          _wsClient.sendGetState();
+        } catch (_) {
+          _wsConnected = false;
+          await refreshState();
+        }
+      } else {
+        await refreshState();
+      }
+    } finally {
+      _wsReconnectInFlight = false;
+    }
+  }
+
   void _cancelPendingWaiterWithFallback({bool shouldFallbackToRest = true}) {
     final waiter = _pendingWsWaiter;
     if (waiter != null) {
@@ -1247,6 +1392,9 @@ class MatchController extends ChangeNotifier {
       return;
     }
     _disposed = true;
+    _intentionalWsDisconnect = true;
+    _autoReconnectEligible = false;
+    _cancelWsReconnectTimer();
     _cancelPendingWaiterWithFallback(shouldFallbackToRest: false);
     unawaited(_wsSubscription?.cancel());
     _wsSubscription = null;
