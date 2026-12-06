@@ -69,190 +69,221 @@ class SeatBadgeWidget extends StatelessWidget {
           '${isAnnouncer ? ', announcer' : ''}'
           '${isCurrentTurn ? ', active turn' : ''}'
           '${capturedBadges.isNotEmpty ? ', captured ${capturedBadges.join(' ')}' : ''}',
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        constraints: BoxConstraints(
-          minWidth: isCompact ? 118 : 148,
-          maxWidth: isCompact ? 168 : 228,
-        ),
-        padding: EdgeInsets.symmetric(
-          horizontal: isCompact ? 9 : 12,
-          vertical: isCompact ? 7 : 9,
-        ),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: borderColor,
-            width: isCurrentTurn ? 2.0 : 1.1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.24),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-            if (isCurrentTurn)
-              BoxShadow(
-                color: palette.brassGold.withValues(alpha: 0.36),
-                blurRadius: 14,
-                spreadRadius: 1,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final BoxConstraints? boxConstraints = isCompact
+              ? (constraints.hasBoundedWidth
+                    ? null
+                    : const BoxConstraints(minWidth: 118, maxWidth: 168))
+              : const BoxConstraints(minWidth: 148, maxWidth: 228);
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            constraints: boxConstraints,
+            padding: isCompact
+                ? const EdgeInsets.all(8)
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: surfaceColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: borderColor,
+                width: isCurrentTurn ? 2.0 : 1.1,
               ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.20),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SeatCodePill(
-                  code: seatCode,
-                  isActive: isCurrentTurn,
-                  isHuman: isHuman,
+                Row(
+                  children: [
+                    _SeatCodePill(
+                      code: seatCode,
+                      isActive: isCurrentTurn,
+                      isHuman: isHuman,
+                      isCompact: isCompact,
+                    ),
+                    SizedBox(width: isCompact ? 4 : 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            playerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontSize: isCompact ? 12 : 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: textColor,
+                            ),
+                          ),
+                          Text(
+                            isHuman ? '$seatLabel · You' : seatLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: isCompact ? 10 : 11,
+                              color: mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isAnnouncer)
+                      if (isCompact)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Tooltip(
+                            message: 'Announcer',
+                            child: Icon(
+                              Icons.workspace_premium_rounded,
+                              size: 14,
+                              color: palette.brassBright,
+                            ),
+                          ),
+                        )
+                      else ...[
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: 'Series Announcer',
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: palette.brassGold.withValues(alpha: 0.2),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: palette.brassGold.withValues(alpha: 0.7),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.workspace_premium_rounded,
+                              size: 15,
+                              color: palette.brassBright,
+                            ),
+                          ),
+                        ),
+                      ],
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        playerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontSize: isCompact ? 12 : 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
+                SizedBox(height: isCompact ? 4 : 8),
+                Row(
+                  children: [
+                    _MiniCardStack(cardCount: cardCount, isCompact: isCompact),
+                    SizedBox(width: isCompact ? 4 : 8),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (lastDelta != null && lastDelta != 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Text(
+                                    lastDelta! > 0
+                                        ? '+$lastDelta'
+                                        : '$lastDelta',
+                                    style: TextStyle(
+                                      fontSize: isCompact ? 10.5 : 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: lastDelta! > 0
+                                          ? palette.positiveScore
+                                          : palette.negativeScore,
+                                    ),
+                                  ),
+                                ),
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isCompact ? 4 : 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.black.withValues(alpha: 0.28)
+                                      : theme
+                                            .colorScheme
+                                            .surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  signedScore,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 11.5 : 13,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: scoreColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      Text(
-                        isHuman ? '$seatLabel · You' : seatLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: isCompact ? 10 : 11,
-                          color: mutedText,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (isAnnouncer) ...[
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: 'Series Announcer',
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: palette.brassGold.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: palette.brassGold.withValues(alpha: 0.7),
-                        ),
+                if (statusText != null && statusText!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.brassGold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: palette.brassGold.withValues(alpha: 0.4),
                       ),
-                      child: Icon(
-                        Icons.workspace_premium_rounded,
-                        size: isCompact ? 13 : 15,
-                        color: palette.brassBright,
+                    ),
+                    child: Text(
+                      statusText!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDark
+                            ? palette.brassBright
+                            : theme.colorScheme.onSecondaryContainer,
                       ),
                     ),
                   ),
                 ],
-              ],
-            ),
-            SizedBox(height: isCompact ? 6 : 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _MiniCardStack(cardCount: cardCount, isCompact: isCompact),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                if (capturedBadges.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
                     children: [
-                      if (lastDelta != null && lastDelta != 0)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 5),
-                          child: Text(
-                            lastDelta! > 0 ? '+$lastDelta' : '$lastDelta',
-                            style: TextStyle(
-                              fontSize: isCompact ? 10.5 : 11.5,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: lastDelta! > 0
-                                  ? palette.positiveScore
-                                  : palette.negativeScore,
-                            ),
-                          ),
-                        ),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isCompact ? 6 : 8,
-                          vertical: 2.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.black.withValues(alpha: 0.28)
-                              : theme.colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          signedScore,
-                          style: TextStyle(
-                            fontSize: isCompact ? 11.5 : 13,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: scoreColor,
-                          ),
-                        ),
-                      ),
+                      for (final badge in capturedBadges)
+                        _CapturedCardChip(label: badge, isCompact: isCompact),
                     ],
                   ),
-                ),
+                ],
               ],
             ),
-            if (statusText != null && statusText!.trim().isNotEmpty) ...[
-              const SizedBox(height: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: palette.brassGold.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: palette.brassGold.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Text(
-                  statusText!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? palette.brassBright
-                        : theme.colorScheme.onSecondaryContainer,
-                  ),
-                ),
-              ),
-            ],
-            if (capturedBadges.isNotEmpty) ...[
-              const SizedBox(height: 5),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  for (final badge in capturedBadges)
-                    _CapturedCardChip(label: badge, isCompact: isCompact),
-                ],
-              ),
-            ],
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -272,24 +303,14 @@ class _CapturedCardChip extends StatelessWidget {
     final suitColor = isRed ? palette.suitCrimson : palette.suitObsidian;
 
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isCompact ? 5 : 6,
-        vertical: 1.5,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 4 : 6, vertical: 2),
       decoration: BoxDecoration(
         color: palette.cardIvory,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: isKingOfHearts ? palette.suitCrimson : palette.brassGold,
           width: isKingOfHearts ? 1.5 : 1.1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: (isKingOfHearts ? palette.suitCrimson : palette.brassGold)
-                .withValues(alpha: 0.28),
-            blurRadius: 4,
-          ),
-        ],
       ),
       child: Text(
         label,
@@ -308,18 +329,21 @@ class _SeatCodePill extends StatelessWidget {
     required this.code,
     required this.isActive,
     required this.isHuman,
+    required this.isCompact,
   });
 
   final String code;
   final bool isActive;
   final bool isHuman;
+  final bool isCompact;
 
   @override
   Widget build(BuildContext context) {
     final palette = TafaronColors.of(context);
+    final double size = isCompact ? 20 : 24;
     return Container(
-      width: 24,
-      height: 24,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -337,8 +361,8 @@ class _SeatCodePill extends StatelessWidget {
       child: Text(
         code,
         style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
+          fontSize: isCompact ? 10 : 11.5,
+          fontWeight: FontWeight.w600,
           color: isActive ? TafaronPalette.suitObsidian : palette.cardIvory,
         ),
       ),
@@ -358,10 +382,10 @@ class _MiniCardStack extends StatelessWidget {
     final theme = Theme.of(context);
     if (cardCount <= 0) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         decoration: BoxDecoration(
           color: palette.positiveScore.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: palette.positiveScore.withValues(alpha: 0.45),
           ),
@@ -377,10 +401,10 @@ class _MiniCardStack extends StatelessWidget {
       );
     }
 
-    final visibleBacks = math.min(cardCount, isCompact ? 3 : 4);
-    final miniW = isCompact ? 10.0 : 12.0;
-    final miniH = isCompact ? 14.0 : 17.0;
-    final step = isCompact ? 5.0 : 6.0;
+    final visibleBacks = math.min(cardCount, isCompact ? 2 : 4);
+    final miniW = isCompact ? 9.0 : 12.0;
+    final miniH = isCompact ? 13.0 : 17.0;
+    final step = isCompact ? 4.0 : 6.0;
     final stackWidth = miniW + (visibleBacks - 1) * step;
 
     return Row(
@@ -410,11 +434,11 @@ class _MiniCardStack extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: 5),
+        SizedBox(width: isCompact ? 4 : 5),
         Text(
           '$cardCount',
           style: TextStyle(
-            fontSize: isCompact ? 11.5 : 12.5,
+            fontSize: isCompact ? 11 : 12.5,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
             color: theme.colorScheme.onSurface,
