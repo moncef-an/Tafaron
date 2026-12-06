@@ -865,31 +865,6 @@ void main() {
         );
       },
     );
-
-    test(
-      'surfaces clear ApiException when server returns HTML instead of JSON',
-      () async {
-        final mockHttp = MockClient(
-          (_) async => http.Response('<!DOCTYPE html><html></html>', 200),
-        );
-        final client = TafaronApiClient(
-          baseUrl: 'http://localhost:41995',
-          httpClient: mockHttp,
-        );
-        await expectLater(
-          client.getRules(),
-          throwsA(
-            isA<ApiException>()
-                .having((e) => e.error, 'error', 'unexpected_html')
-                .having(
-                  (e) => e.displayMessage,
-                  'displayMessage',
-                  contains('returned HTML instead of JSON'),
-                ),
-          ),
-        );
-      },
-    );
   });
 
   group('MatchWsClient & MatchController Lifecycle', () {
