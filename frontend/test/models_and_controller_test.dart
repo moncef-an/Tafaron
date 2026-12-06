@@ -1668,6 +1668,345 @@ void main() {
       await sub.cancel();
       await wsClient.dispose();
     });
+
+    test('unexpected WS disconnect triggers bounded exponential-backoff auto-reconnect and state sync', () async {
+      var restGetStateCalls = 0;
+      var wsConnectAttempts = 0;
+      var wsGetStateCalls = 0;
+      late _FakeWebSocketChannel firstChannel;
+      late _FakeWebSocketChannel thirdChannel;
+
+      Map<String, dynamic> matchStateJson({
+        required int currentDeal,
+        String status = 'playing_deal',
+      }) {
+        return <String, dynamic>{
+          'match_id': 'm-reconnect',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': status,
+          'total_deals': 6,
+          'current_deal': currentDeal,
+          'current_series': 1,
+          'announcer': 0,
+          'active_contract': _contractJson(TafaronContract.lesPlis),
+          'current_turn': 0,
+          'is_human_turn': true,
+          'must_pass': false,
+          'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+          'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+          'opponent_card_counts': <String, int>{
+            'East': 8,
+            'South': 8,
+            'West': 8,
+          },
+          'cumulative_scores': <String, int>{
+            'North': 0,
+            'East': 0,
+            'South': 0,
+            'West': 0,
+          },
+        };
+      }
+
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+          return _jsonResponse(matchStateJson(currentDeal: 1), 201);
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/matches/m-reconnect') {
+          restGetStateCalls++;
+          return _jsonResponse(matchStateJson(currentDeal: 2));
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+      });
+
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) {
+          wsConnectAttempts++;
+          if (wsConnectAttempts == 1) {
+            firstChannel = _FakeWebSocketChannel();
+            return firstChannel;
+          }
+          if (wsConnectAttempts == 2) {
+            // First auto-reconnect attempt fails handshake -> REST fallback.
+            return _FakeWebSocketChannel(
+              readyFuture: Future<void>.error(Exception('transient failure')),
+            );
+          }
+          thirdChannel = _FakeWebSocketChannel(
+            onClientMessage: (msg, ch) {
+              if (msg['type'] == 'get_state') {
+                wsGetStateCalls++;
+                ch.pushJson(<String, dynamic>{
+                  'type': 'state',
+                  'match_state': matchStateJson(currentDeal: 3),
+                });
+              }
+            },
+          );
+          return thirdChannel;
+        },
+      );
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: wsClient,
+        wsReconnectBaseDelay: const Duration(milliseconds: 10),
+        maxWsReconnectAttempts: 3,
+      );
+      addTearDown(controller.dispose);
+
+      expect(await controller.createMatch(mode: 'quick_6'), isTrue);
+      expect(controller.wsConnected, isTrue);
+      expect(controller.matchState?.currentDeal, 1);
+      expect(wsConnectAttempts, 1);
+
+      // Simulate unexpected server-side WS disconnect.
+      await firstChannel.closeFromServer();
+      await pumpEventQueue();
+      expect(controller.wsConnected, isFalse);
+
+      // Wait for attempt 1 (10ms, fails -> REST fallback) and attempt 2 (20ms, succeeds -> WS get_state).
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await pumpEventQueue();
+
+      expect(wsConnectAttempts, 3);
+      expect(restGetStateCalls, 1);
+      expect(wsGetStateCalls, 1);
+      expect(controller.wsConnected, isTrue);
+      expect(controller.matchState?.currentDeal, 3);
+
+      // Verify bounded maxWsReconnectAttempts when subsequent reconnects all fail.
+      var failedAttempts = 0;
+      final boundedWsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) {
+          failedAttempts++;
+          if (failedAttempts == 1) {
+            return firstChannel = _FakeWebSocketChannel();
+          }
+          return _FakeWebSocketChannel(
+            readyFuture: Future<void>.error(Exception('down')),
+          );
+        },
+      );
+      final boundedController = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: boundedWsClient,
+        wsReconnectBaseDelay: const Duration(milliseconds: 5),
+        maxWsReconnectAttempts: 2,
+      );
+      addTearDown(boundedController.dispose);
+
+      expect(await boundedController.createMatch(mode: 'quick_6'), isTrue);
+      await firstChannel.closeFromServer();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await pumpEventQueue();
+
+      // 1 initial connect + 2 bounded reconnect attempts = 3 total.
+      expect(failedAttempts, 3);
+      expect(boundedController.wsConnected, isFalse);
+    });
+
+    test(
+      'manual reconnectWebSocket() reconnects and requests fresh state',
+      () async {
+        var wsConnectAttempts = 0;
+        var wsGetStateCalls = 0;
+        var restGetStateCalls = 0;
+        late _FakeWebSocketChannel firstChannel;
+
+        Map<String, dynamic> matchStateJson({required int currentDeal}) {
+          return <String, dynamic>{
+            'match_id': 'm-manual-reconn',
+            'mode': 'Quick (6 Deals)',
+            'category': 'offline_player',
+            'status': 'playing_deal',
+            'total_deals': 6,
+            'current_deal': currentDeal,
+            'current_series': 1,
+            'announcer': 0,
+            'active_contract': _contractJson(TafaronContract.lesPlis),
+            'current_turn': 0,
+            'is_human_turn': true,
+            'must_pass': false,
+            'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'opponent_card_counts': <String, int>{
+              'East': 8,
+              'South': 8,
+              'West': 8,
+            },
+            'cumulative_scores': <String, int>{
+              'North': 0,
+              'East': 0,
+              'South': 0,
+              'West': 0,
+            },
+          };
+        }
+
+        final mockHttp = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/matches') {
+            return _jsonResponse(matchStateJson(currentDeal: 1), 201);
+          }
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/matches/m-manual-reconn') {
+            restGetStateCalls++;
+            return _jsonResponse(matchStateJson(currentDeal: 2));
+          }
+          return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+        });
+
+        final wsClient = MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) {
+            wsConnectAttempts++;
+            if (wsConnectAttempts == 1) {
+              firstChannel = _FakeWebSocketChannel();
+              return firstChannel;
+            }
+            if (wsConnectAttempts == 2) {
+              // First manual reconnect fails -> falls back to REST refreshState().
+              return _FakeWebSocketChannel(
+                readyFuture: Future<void>.error(Exception('still offline')),
+              );
+            }
+            return _FakeWebSocketChannel(
+              onClientMessage: (msg, ch) {
+                if (msg['type'] == 'get_state') {
+                  wsGetStateCalls++;
+                  ch.pushJson(<String, dynamic>{
+                    'type': 'state',
+                    'match_state': matchStateJson(currentDeal: 4),
+                  });
+                }
+              },
+            );
+          },
+        );
+
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: mockHttp,
+          ),
+          wsClient: wsClient,
+          wsReconnectBaseDelay: const Duration(seconds: 30),
+        );
+        addTearDown(controller.dispose);
+
+        expect(await controller.createMatch(mode: 'quick_6'), isTrue);
+        await firstChannel.closeFromServer();
+        await pumpEventQueue();
+        expect(controller.wsConnected, isFalse);
+
+        // Failed manual reconnect falls back to REST refreshState().
+        expect(await controller.reconnectWebSocket(), isFalse);
+        expect(restGetStateCalls, 1);
+        expect(controller.matchState?.currentDeal, 2);
+
+        // Successful manual reconnect sends get_state and applies fresh state.
+        expect(await controller.reconnectWebSocket(), isTrue);
+        await pumpEventQueue();
+        expect(controller.wsConnected, isTrue);
+        expect(wsGetStateCalls, 1);
+        expect(controller.matchState?.currentDeal, 4);
+      },
+    );
+
+    test('leaveMatch() cancels pending auto-reconnect timers and does not reconnect', () async {
+      var wsConnectAttempts = 0;
+      var restGetStateCalls = 0;
+      late _FakeWebSocketChannel firstChannel;
+
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+          return _jsonResponse(<String, dynamic>{
+            'match_id': 'm-leave-cancel',
+            'mode': 'Quick (6 Deals)',
+            'category': 'offline_player',
+            'status': 'playing_deal',
+            'total_deals': 6,
+            'current_deal': 1,
+            'current_series': 1,
+            'announcer': 0,
+            'active_contract': _contractJson(TafaronContract.lesPlis),
+            'current_turn': 0,
+            'is_human_turn': true,
+            'must_pass': false,
+            'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'opponent_card_counts': <String, int>{
+              'East': 8,
+              'South': 8,
+              'West': 8,
+            },
+            'cumulative_scores': <String, int>{
+              'North': 0,
+              'East': 0,
+              'South': 0,
+              'West': 0,
+            },
+          }, 201);
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/matches/m-leave-cancel') {
+          restGetStateCalls++;
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+      });
+
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) {
+          wsConnectAttempts++;
+          firstChannel = _FakeWebSocketChannel();
+          return firstChannel;
+        },
+      );
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: wsClient,
+        wsReconnectBaseDelay: const Duration(milliseconds: 25),
+        maxWsReconnectAttempts: 3,
+      );
+      addTearDown(controller.dispose);
+
+      expect(await controller.createMatch(mode: 'quick_6'), isTrue);
+      expect(wsConnectAttempts, 1);
+
+      // Trigger unexpected disconnect to schedule a reconnect timer.
+      await firstChannel.closeFromServer();
+      await pumpEventQueue();
+      expect(controller.wsConnected, isFalse);
+
+      // Leave match before the 25ms timer fires.
+      await controller.leaveMatch();
+      expect(controller.matchState, isNull);
+
+      // Wait past the scheduled reconnect delay and verify no reconnect happened.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await pumpEventQueue();
+
+      expect(wsConnectAttempts, 1);
+      expect(restGetStateCalls, 0);
+      expect(controller.wsConnected, isFalse);
+      expect(controller.matchState, isNull);
+    });
   });
 
   group('Online Rooms (Models, API Client, Controller Validation)', () {
