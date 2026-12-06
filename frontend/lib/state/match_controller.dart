@@ -95,6 +95,7 @@ class MatchController extends ChangeNotifier {
   Map<String, int>? _lastKnownCumulativeScores;
 
   int _busyOperations = 0;
+  int _matchSessionGeneration = 0;
   bool _actionInFlight = false;
   String? _errorMessage;
   bool _wsConnected = false;
@@ -184,13 +185,14 @@ class MatchController extends ChangeNotifier {
       return false;
     }
     _actionInFlight = true;
+    final generation = ++_matchSessionGeneration;
     _beginBusy();
     _errorMessage = null;
     _notifySafely();
 
     try {
       await _wsClient.disconnect(emitDisconnected: false);
-      if (_disposed) {
+      if (_disposed || generation != _matchSessionGeneration) {
         return false;
       }
 
@@ -202,7 +204,7 @@ class MatchController extends ChangeNotifier {
         playerPosition: playerPosition,
         botDifficulty: botDifficulty,
       );
-      if (_disposed) {
+      if (_disposed || generation != _matchSessionGeneration) {
         return false;
       }
 
@@ -210,14 +212,14 @@ class MatchController extends ChangeNotifier {
       _notifySafely();
 
       await _connectWsBestEffort(state.matchId);
-      return true;
+      return !_disposed && generation == _matchSessionGeneration;
     } on ApiException catch (e) {
-      if (!_disposed) {
+      if (!_disposed && generation == _matchSessionGeneration) {
         _errorMessage = e.displayMessage;
       }
       return false;
     } catch (e) {
-      if (!_disposed) {
+      if (!_disposed && generation == _matchSessionGeneration) {
         _errorMessage = e.toString();
       }
       return false;
@@ -258,14 +260,15 @@ class MatchController extends ChangeNotifier {
   }
 
   Future<bool> _attachToMatchInternal(String matchId) async {
+    final generation = ++_matchSessionGeneration;
     await _wsClient.disconnect(emitDisconnected: false);
-    if (_disposed) {
+    if (_disposed || generation != _matchSessionGeneration) {
       return false;
     }
 
     _resetMatchTracking();
     final state = await _apiClient.getMatchState(matchId);
-    if (_disposed) {
+    if (_disposed || generation != _matchSessionGeneration) {
       return false;
     }
 
@@ -273,7 +276,7 @@ class MatchController extends ChangeNotifier {
     _notifySafely();
 
     await _connectWsBestEffort(matchId);
-    return true;
+    return !_disposed && generation == _matchSessionGeneration;
   }
 
   /// Attempts to (re)connect the WebSocket for the active match.
@@ -292,9 +295,10 @@ class MatchController extends ChangeNotifier {
     if (_disposed) {
       return;
     }
-    _cancelPendingWaiterWithFallback();
+    final generation = ++_matchSessionGeneration;
+    _cancelPendingWaiterWithFallback(shouldFallbackToRest: false);
     await _wsClient.disconnect(emitDisconnected: false);
-    if (_disposed) {
+    if (_disposed || generation != _matchSessionGeneration) {
       return;
     }
     _wsConnected = false;
@@ -628,6 +632,7 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight || state == null) {
       return false;
     }
+    final generation = _matchSessionGeneration;
     final normalizedSlug = ContractMapper.toSlug(contract);
     return _runMatchAction(
       wsKind: _PendingWsKind.actionResult,
@@ -637,6 +642,9 @@ class MatchController extends ChangeNotifier {
           state.matchId,
           normalizedSlug,
         );
+        if (_disposed || generation != _matchSessionGeneration) {
+          return;
+        }
         _applyActionResult(resp.botEvents, resp.matchState);
       },
     );
@@ -648,11 +656,15 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight || state == null) {
       return false;
     }
+    final generation = _matchSessionGeneration;
     return _runMatchAction(
       wsKind: _PendingWsKind.actionResult,
       wsSend: () => _wsClient.sendPlayCard(card),
       restFallback: () async {
         final resp = await _apiClient.playCard(state.matchId, card);
+        if (_disposed || generation != _matchSessionGeneration) {
+          return;
+        }
         _applyActionResult(
           resp.botEvents,
           resp.matchState,
@@ -669,11 +681,15 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight || state == null) {
       return false;
     }
+    final generation = _matchSessionGeneration;
     return _runMatchAction(
       wsKind: _PendingWsKind.actionResult,
       wsSend: _wsClient.sendPass,
       restFallback: () async {
         final resp = await _apiClient.passReussite(state.matchId);
+        if (_disposed || generation != _matchSessionGeneration) {
+          return;
+        }
         _applyActionResult(resp.botEvents, resp.matchState);
       },
     );
@@ -685,11 +701,15 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight || state == null) {
       return false;
     }
+    final generation = _matchSessionGeneration;
     return _runMatchAction(
       wsKind: _PendingWsKind.state,
       wsSend: _wsClient.sendNextDeal,
       restFallback: () async {
         final nextState = await _apiClient.nextDeal(state.matchId);
+        if (_disposed || generation != _matchSessionGeneration) {
+          return;
+        }
         _applyMatchState(nextState);
       },
     );
@@ -701,11 +721,15 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight || state == null) {
       return false;
     }
+    final generation = _matchSessionGeneration;
     return _runMatchAction(
       wsKind: _PendingWsKind.state,
       wsSend: _wsClient.sendGetState,
       restFallback: () async {
         final fresh = await _apiClient.getMatchState(state.matchId);
+        if (_disposed || generation != _matchSessionGeneration) {
+          return;
+        }
         _applyMatchState(fresh);
       },
     );
@@ -871,6 +895,7 @@ class MatchController extends ChangeNotifier {
     required Future<void> Function() restFallback,
     CardModel? humanPlayedCard,
   }) async {
+    final generation = _matchSessionGeneration;
     _actionInFlight = true;
     _beginBusy();
     _errorMessage = null;
@@ -898,7 +923,7 @@ class MatchController extends ChangeNotifier {
             _pendingWsWaiter = null;
             _pendingHumanPlayedCard = null;
           }
-          if (_disposed) {
+          if (_disposed || generation != _matchSessionGeneration) {
             return false;
           }
           if (outcome.succeeded) {
@@ -908,6 +933,9 @@ class MatchController extends ChangeNotifier {
             _errorMessage = outcome.serverError;
             return false;
           }
+          if (!outcome.shouldFallbackToRest) {
+            return false;
+          }
           // Transport error / disconnect / timeout: drop WS and fall back to REST.
           _wsConnected = false;
         } else {
@@ -915,23 +943,26 @@ class MatchController extends ChangeNotifier {
             _pendingWsWaiter = null;
             _pendingHumanPlayedCard = null;
           }
+          if (_disposed || generation != _matchSessionGeneration) {
+            return false;
+          }
           _wsConnected = false;
         }
       }
 
-      if (_disposed) {
+      if (_disposed || generation != _matchSessionGeneration) {
         return false;
       }
 
       await restFallback();
-      return !_disposed;
+      return !_disposed && generation == _matchSessionGeneration;
     } on ApiException catch (e) {
-      if (!_disposed) {
+      if (!_disposed && generation == _matchSessionGeneration) {
         _errorMessage = e.displayMessage;
       }
       return false;
     } catch (e) {
-      if (!_disposed) {
+      if (!_disposed && generation == _matchSessionGeneration) {
         _errorMessage = e.toString();
       }
       return false;
@@ -1185,12 +1216,12 @@ class MatchController extends ChangeNotifier {
     _lastCompletedTrickWinner = null;
   }
 
-  void _cancelPendingWaiterWithFallback() {
+  void _cancelPendingWaiterWithFallback({bool shouldFallbackToRest = true}) {
     final waiter = _pendingWsWaiter;
     if (waiter != null) {
       _pendingWsWaiter = null;
       _pendingHumanPlayedCard = null;
-      waiter.complete(const _WsOutcome(shouldFallbackToRest: true));
+      waiter.complete(_WsOutcome(shouldFallbackToRest: shouldFallbackToRest));
     }
   }
 
@@ -1216,7 +1247,7 @@ class MatchController extends ChangeNotifier {
       return;
     }
     _disposed = true;
-    _cancelPendingWaiterWithFallback();
+    _cancelPendingWaiterWithFallback(shouldFallbackToRest: false);
     unawaited(_wsSubscription?.cancel());
     _wsSubscription = null;
     if (_ownsWsClient) {
