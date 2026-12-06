@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tafaron_app/main.dart';
 import 'package:tafaron_app/models/tafaron_models.dart';
+import 'package:tafaron_app/screens/rules_screen.dart';
 import 'package:tafaron_app/screens/stats_history_screen.dart';
 import 'package:tafaron_app/services/api_client.dart';
 import 'package:tafaron_app/services/match_ws_client.dart';
@@ -2580,6 +2581,198 @@ void main() {
       expect(find.text('Roi de cœur'), findsWidgets);
       expect(find.byKey(const Key('next_deal_button')), findsOneWidget);
       expect(find.text('Next Deal'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'RulesScreen renders error with Retry and loaded state cleanly at 393x852',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      var rulesCalls = 0;
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/rules') {
+              rulesCalls++;
+              if (rulesCalls == 1) {
+                return _jsonResponse(<String, dynamic>{
+                  'error': 'rules_unavailable',
+                  'message': 'rules backend unavailable',
+                }, 500);
+              }
+              return _jsonResponse(<String, dynamic>{
+                'game_title': 'Tafaron (Barbu)',
+                'players_count': 4,
+                'deck_size': 32,
+                'cards_per_player': 8,
+                'turn_direction': 'Counter-clockwise',
+                'trumps': 'None',
+                'match_progression': '4 announcers × 6 contracts = 24 deals',
+                'announcer_rotation': 'CCW after 6 deals',
+                'shuffler_determination': 'King of Hearts',
+                'ranks': <String>[
+                  'Sept',
+                  'Huit',
+                  'Neuf',
+                  'Dix',
+                  'Valet',
+                  'Dame',
+                  'Roi',
+                  'As',
+                ],
+                'suits': <String>['Trèfle', 'Cœur', 'Carreau', 'Pique'],
+                'contracts': <Map<String, dynamic>>[
+                  _contractRuleJson(
+                    TafaronContract.roiDeCoeur,
+                    leadRestrictions: 'No Hearts lead unless only Hearts',
+                  ),
+                  _contractRuleJson(
+                    TafaronContract.reussite,
+                    forbiddenOpeningRanks: <String>['Sept', 'As'],
+                  ),
+                ],
+                'zero_sum_invariants': <String>[
+                  'Every 6-deal series sums to 0.',
+                  'Full 24-deal match sums to 0.',
+                ],
+              });
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: RulesScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(rulesCalls, 1);
+      expect(find.text('rules backend unavailable'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(rulesCalls, 2);
+      expect(find.text('Tafaron (Barbu)'), findsOneWidget);
+      expect(find.text('Deck & Suits'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('The 6 Contracts'), 200);
+      expect(find.text('The 6 Contracts'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Roi de cœur'), 200);
+      expect(find.text('Roi de cœur'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'StatsHistoryScreen renders empty states for Player Stats and Match History at 393x852',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/stats/human-1') {
+              return _jsonResponse(const <Map<String, dynamic>>[]);
+            }
+            if (request.url.path == '/api/v1/history/players/human-1') {
+              return _jsonResponse(const <Map<String, dynamic>>[]);
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: StatsHistoryScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(
+          'No player statistics recorded yet.\nFinish a match to view category metrics.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Match History'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('No completed matches in history yet.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'StatsHistoryScreen renders error banners for Player Stats and Match History at 393x852',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/stats/human-1') {
+              return _jsonResponse(<String, dynamic>{
+                'error': 'stats service failed',
+              }, 500);
+            }
+            if (request.url.path == '/api/v1/history/players/human-1') {
+              return _jsonResponse(<String, dynamic>{
+                'error': 'history service failed',
+              }, 500);
+            }
+            return _jsonResponse(<String, dynamic>{'error': 'unexpected'}, 404);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => throw StateError('unused'),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TafaronTheme.darkTheme,
+          home: StatsHistoryScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('stats service failed'), findsOneWidget);
+
+      await tester.tap(find.text('Match History'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('history service failed'), findsOneWidget);
     },
   );
 }
