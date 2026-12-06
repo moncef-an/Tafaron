@@ -75,6 +75,7 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
             final statsError =
                 widget.controller.statsError ?? widget.controller.errorMessage;
             final historyError =
+                widget.controller.matchDetailError ??
                 widget.controller.historyError ??
                 widget.controller.errorMessage;
 
@@ -97,6 +98,9 @@ class _StatsHistoryScreenState extends State<StatsHistoryScreen> {
                   error: historyError,
                   onDismissError: () {
                     widget.controller.clearHistoryError();
+                    if (widget.controller.matchDetailError != null) {
+                      widget.controller.clearFeatureErrors();
+                    }
                     if (widget.controller.errorMessage != null) {
                       widget.controller.clearError();
                     }
