@@ -1450,6 +1450,120 @@ void main() {
       controller.dispose();
     });
 
+    test('leaveMatch() while _runMatchAction is awaiting WS does not trigger REST fallback or restore matchState', () async {
+      var restPlayCalls = 0;
+      final wsPlaySent = Completer<void>();
+
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/matches') {
+          return _jsonResponse(<String, dynamic>{
+            'match_id': 'm-leave-race',
+            'mode': 'Quick (6 Deals)',
+            'category': 'offline_player',
+            'status': 'playing_deal',
+            'total_deals': 6,
+            'current_deal': 1,
+            'current_series': 1,
+            'announcer': 0,
+            'active_contract': _contractJson(TafaronContract.lesPlis),
+            'current_turn': 0,
+            'is_human_turn': true,
+            'must_pass': false,
+            'human_hand': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 1)],
+            'opponent_card_counts': <String, int>{
+              'East': 8,
+              'South': 8,
+              'West': 8,
+            },
+            'cumulative_scores': <String, int>{
+              'North': 0,
+              'East': 0,
+              'South': 0,
+              'West': 0,
+            },
+          }, 201);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/matches/m-leave-race/play') {
+          restPlayCalls++;
+          return _jsonResponse(<String, dynamic>{
+            'bot_events': const <dynamic>[],
+            'match_state': <String, dynamic>{
+              'match_id': 'm-leave-race',
+              'mode': 'Quick (6 Deals)',
+              'category': 'offline_player',
+              'status': 'playing_deal',
+              'total_deals': 6,
+              'current_deal': 1,
+              'current_series': 1,
+              'announcer': 0,
+              'active_contract': _contractJson(TafaronContract.lesPlis),
+              'current_turn': 1,
+              'is_human_turn': false,
+              'must_pass': false,
+              'opponent_card_counts': <String, int>{
+                'East': 8,
+                'South': 8,
+                'West': 8,
+              },
+              'cumulative_scores': <String, int>{
+                'North': 0,
+                'East': 0,
+                'South': 0,
+                'West': 0,
+              },
+            },
+          });
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'Not Found'}, 404);
+      });
+
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (_) => _FakeWebSocketChannel(
+          onClientMessage: (msg, _) {
+            if (msg['type'] == 'play_action' && !wsPlaySent.isCompleted) {
+              // Intentionally do not push a server response so _runMatchAction
+              // stays suspended awaiting the WS waiter.
+              wsPlaySent.complete();
+            }
+          },
+        ),
+      );
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: wsClient,
+      );
+      addTearDown(controller.dispose);
+
+      expect(await controller.createMatch(mode: 'quick_6'), isTrue);
+      expect(controller.matchState?.matchId, 'm-leave-race');
+      expect(controller.wsConnected, isTrue);
+
+      // Start a WS-backed match action and wait until the WS frame is sent.
+      final playFuture = controller.playCard(
+        const CardModel(suit: 'Pique', rank: 1),
+      );
+      await wsPlaySent.future;
+      expect(controller.isBusy, isTrue);
+
+      // Leave the match before any WS response arrives.
+      await controller.leaveMatch();
+      final playResult = await playFuture;
+
+      expect(playResult, isFalse);
+      expect(controller.matchState, isNull);
+      expect(restPlayCalls, 0);
+      expect(controller.errorMessage, isNull);
+      expect(controller.isBusy, isFalse);
+      expect(controller.wsConnected, isFalse);
+    });
+
     test(
       'loads rules/stats/history with default human-1 and guards dispose()',
       () async {
