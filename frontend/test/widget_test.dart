@@ -1960,4 +1960,346 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'ReussiteBoardView renders playable 10 slot on narrow mobile viewports without overflow',
+    (WidgetTester tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final size in const <Size>[Size(393, 852), Size(360, 740)]) {
+        await tester.binding.setSurfaceSize(size);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TafaronTheme.darkTheme,
+            home: Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: ReussiteBoardView(
+                    isOpened: true,
+                    baseRank: 4,
+                    isCompact: true,
+                    suits: const <ReussiteSuitLaneData>[
+                      ReussiteSuitLaneData(
+                        suit: 'Trèfle',
+                        isOpen: true,
+                        lowRank: 5,
+                        highRank: 5,
+                      ),
+                      ReussiteSuitLaneData(
+                        suit: 'Cœur',
+                        isOpen: false,
+                        lowRank: 0,
+                        highRank: 0,
+                      ),
+                      ReussiteSuitLaneData(
+                        suit: 'Carreau',
+                        isOpen: false,
+                        lowRank: 0,
+                        highRank: 0,
+                      ),
+                      ReussiteSuitLaneData(
+                        suit: 'Pique',
+                        isOpen: false,
+                        lowRank: 0,
+                        highRank: 0,
+                      ),
+                    ],
+                    playableShortCards: const <String>{'10♣', '10♥'},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ReussiteBoardView), findsOneWidget);
+        expect(find.text('10'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey<String>('empty_Trèfle_4')),
+          findsOneWidget,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'Contract announcement banner fits short landscape mobile viewport (640x360) without overflow',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(640, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final choosingState = <String, dynamic>{
+        'match_id': 'match-banner-landscape',
+        'mode': 'Quick (6 Deals)',
+        'category': 'offline_player',
+        'status': 'waiting_contract',
+        'total_deals': 6,
+        'current_deal': 1,
+        'current_series': 1,
+        'shuffler': 0,
+        'announcer': 2,
+        'active_contract': null,
+        'unplayed_contracts': <String>['Les dames'],
+        'current_turn': 2,
+        'is_human_turn': true,
+        'must_pass': false,
+        'human_hand': const <Map<String, dynamic>>[],
+        'legal_plays': null,
+        'opponent_card_counts': <String, int>{'North': 2, 'East': 2, 'West': 2},
+        'current_trick': const <Map<String, dynamic>>[],
+        'cumulative_scores': <String, int>{
+          'North': 0,
+          'East': 0,
+          'South': 0,
+          'West': 0,
+        },
+      };
+
+      final playingState = <String, dynamic>{
+        ...choosingState,
+        'status': 'playing_deal',
+        'active_contract': _contractRuleJson(
+          TafaronContract.lesDames,
+          description: 'Avoid capturing any Queen during the deal. Each Queen costs 10 points.',
+        ),
+        'is_human_turn': true,
+        'legal_plays': <Map<String, dynamic>>[_cardJson('Pique', 6)],
+      };
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v1/matches' &&
+                request.method == 'POST') {
+              return _jsonResponse(choosingState, 201);
+            }
+            if (request.url.path.endsWith('/contracts') &&
+                request.method == 'POST') {
+              return _jsonResponse(playingState, 200);
+            }
+            return _jsonResponse(playingState, 200);
+          }),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) => _FakeWebSocketChannel(
+            onClientMessage: (msg, channel) {
+              if (msg['type'] == 'select_contract') {
+                channel.pushJson(<String, dynamic>{
+                  'type': 'action_result',
+                  'action': 'select_contract',
+                  'bot_events': const <Map<String, dynamic>>[],
+                  'match_state': playingState,
+                });
+              }
+            },
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createMatch(playerPosition: TafaronSeat.south);
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await controller.selectContract(TafaronContract.lesDames.displayName);
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const Key('contract_announcement_banner')),
+        findsOneWidget,
+      );
+
+      // Dismiss timer cleanly before test ends.
+      await tester.pump(const Duration(milliseconds: 1100));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'MatchFinishedOverlay renders long player names and buttons without overflow on mobile (360x740 and 393x852)',
+    (WidgetTester tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final size in const <Size>[Size(360, 740), Size(393, 852)]) {
+        await tester.binding.setSurfaceSize(size);
+
+        final finishedState = <String, dynamic>{
+          'match_id': 'match-finished-${size.width.toInt()}',
+          'mode': 'Quick (6 Deals)',
+          'category': 'offline_player',
+          'status': 'match_finished',
+          'total_deals': 6,
+          'current_deal': 6,
+          'current_series': 1,
+          'shuffler': 0,
+          'announcer': 2,
+          'active_contract': _contractRuleJson(TafaronContract.salade),
+          'unplayed_contracts': const <String>[],
+          'current_turn': 0,
+          'is_human_turn': false,
+          'must_pass': false,
+          'human_hand': const <Map<String, dynamic>>[],
+          'legal_plays': null,
+          'opponent_card_counts': const <String, int>{
+            'North': 0,
+            'East': 0,
+            'West': 0,
+          },
+          'current_trick': const <Map<String, dynamic>>[],
+          'cumulative_scores': const <String, int>{
+            'North': 120,
+            'East': 80,
+            'South': -40,
+            'West': -160,
+          },
+          'rankings': const <Map<String, dynamic>>[
+            <String, dynamic>{
+              'rank': 1,
+              'position': 0,
+              'seat_name': 'North',
+              'player_name': 'AlexandrineDeLaTourDuPin',
+              'score': 120,
+              'is_winner': true,
+            },
+            <String, dynamic>{
+              'rank': 2,
+              'position': 1,
+              'seat_name': 'East',
+              'player_name': 'BartholomewMontgomeryIII',
+              'score': 80,
+              'is_winner': false,
+            },
+            <String, dynamic>{
+              'rank': 3,
+              'position': 2,
+              'seat_name': 'South',
+              'player_name': 'MaximilienDeRobespierre',
+              'score': -40,
+              'is_winner': false,
+            },
+            <String, dynamic>{
+              'rank': 4,
+              'position': 3,
+              'seat_name': 'West',
+              'player_name': 'GaspardDeLaNuitEternelle',
+              'score': -160,
+              'is_winner': false,
+            },
+          ],
+        };
+
+        final controller = MatchController(
+          apiClient: TafaronApiClient(
+            baseUrl: 'http://localhost:8080',
+            httpClient: MockClient(
+              (_) async => _jsonResponse(finishedState, 201),
+            ),
+          ),
+          wsClient: MatchWsClient(
+            baseUrl: 'http://localhost:8080',
+            channelFactory: (_) =>
+                _FakeWebSocketChannel(onClientMessage: (_, _) {}),
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.createMatch(playerPosition: TafaronSeat.south);
+        await tester.pumpWidget(TafaronApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('match_finished_overlay')), findsOneWidget);
+        expect(
+          find.byKey(const Key('match_finished_stats_button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('back_to_lobby_button')), findsOneWidget);
+
+        final statsRect = tester.getRect(
+          find.byKey(const Key('match_finished_stats_button')),
+        );
+        final backRect = tester.getRect(
+          find.byKey(const Key('back_to_lobby_button')),
+        );
+        expect(statsRect.right, lessThanOrEqualTo(size.width));
+        expect(backRect.right, lessThanOrEqualTo(size.width));
+      }
+    },
+  );
+
+  testWidgets(
+    'LobbyScreen renders equal-height Match Length tiles, 4-segment seat picker, and single-line Stats & History button at 393x852',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: MockClient(
+            (_) async => _jsonResponse(<String, dynamic>{'status': 'ok'}, 200),
+          ),
+        ),
+        wsClient: MatchWsClient(
+          baseUrl: 'http://localhost:8080',
+          channelFactory: (_) =>
+              _FakeWebSocketChannel(onClientMessage: (_, _) {}),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(TafaronApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+
+      // Equal-height Match Length tiles.
+      final standardTile = find.ancestor(
+        of: find.text('Standard · 24 Deals'),
+        matching: find.byType(InkWell),
+      );
+      final quickTile = find.ancestor(
+        of: find.text('Quick · 6 Deals'),
+        matching: find.byType(InkWell),
+      );
+      expect(standardTile, findsOneWidget);
+      expect(quickTile, findsOneWidget);
+      expect(
+        tester.getSize(standardTile).height,
+        equals(tester.getSize(quickTile).height),
+      );
+
+      // 4-segment seat picker renders all 4 seats without overflow.
+      final seatSegmented = find.byType(SegmentedButton<int>);
+      expect(seatSegmented, findsOneWidget);
+      for (final seatName in TafaronSeat.names) {
+        expect(
+          find.descendant(of: seatSegmented, matching: find.text(seatName)),
+          findsOneWidget,
+        );
+      }
+
+      // Stats & History button renders on a single line.
+      final statsButton = find.byKey(const Key('open_stats_button'));
+      await tester.ensureVisible(statsButton);
+      await tester.pumpAndSettle();
+      expect(statsButton, findsOneWidget);
+      final statsText = find.descendant(
+        of: statsButton,
+        matching: find.text('Stats & History'),
+      );
+      expect(statsText, findsOneWidget);
+      final textWidget = tester.widget<Text>(statsText);
+      expect(textWidget.maxLines, 1);
+      expect(textWidget.softWrap, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
