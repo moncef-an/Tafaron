@@ -125,7 +125,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
                 widget.onBaseUrlChanged!(normalized) ?? activeController;
           }
         } catch (e) {
-          setState(() => _healthError = 'Invalid server URL: $e');
+          final errorText = 'Invalid server URL: $e';
+          setState(() {
+            _healthError = errorText;
+            if (!_showServerSettings) {
+              _showServerSettings = true;
+            }
+          });
+          if (mounted) {
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            messenger?.hideCurrentSnackBar();
+            messenger?.showSnackBar(SnackBar(content: Text(errorText)));
+          }
           return null;
         }
       }
@@ -237,7 +248,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
       animation: widget.controller,
       builder: (context, _) {
         final isBusy = widget.controller.isBusy;
-        final error = widget.controller.errorMessage;
+        final error =
+            widget.controller.errorMessage ?? widget.controller.roomsError;
 
         return Scaffold(
           body: DecoratedBox(
