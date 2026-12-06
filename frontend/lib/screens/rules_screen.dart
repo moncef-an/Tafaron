@@ -48,7 +48,8 @@ class _RulesScreenState extends State<RulesScreen> {
         builder: (context, _) {
           final rules = widget.controller.rules;
           final isBusy = widget.controller.isBusy;
-          final error = widget.controller.errorMessage;
+          final error =
+              widget.controller.rulesError ?? widget.controller.errorMessage;
 
           if (rules == null && isBusy) {
             return const Center(child: CircularProgressIndicator());
