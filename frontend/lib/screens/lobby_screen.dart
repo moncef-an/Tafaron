@@ -410,11 +410,23 @@ class _LobbyScreenState extends State<LobbyScreen> {
             ),
             const SizedBox(height: 8),
             SegmentedButton<int>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                visualDensity: VisualDensity.compact,
+              ),
               segments: [
                 for (var pos = 0; pos < TafaronSeat.names.length; pos++)
                   ButtonSegment<int>(
                     value: pos,
-                    label: Text(TafaronSeat.names[pos]),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        TafaronSeat.names[pos],
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
                   ),
               ],
               selected: <int>{_selectedSeat},
@@ -431,28 +443,32 @@ class _LobbyScreenState extends State<LobbyScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _ChoiceTile(
-                    title: 'Standard · 24 Deals',
-                    subtitle: '4 announcer series × 6 contracts',
-                    selected: _selectedMode == 'standard_24',
-                    enabled: !isBusy,
-                    onTap: () => setState(() => _selectedMode = 'standard_24'),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _ChoiceTile(
+                      title: 'Standard · 24 Deals',
+                      subtitle: '4 announcer series × 6 contracts',
+                      selected: _selectedMode == 'standard_24',
+                      enabled: !isBusy,
+                      onTap: () =>
+                          setState(() => _selectedMode = 'standard_24'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _ChoiceTile(
-                    title: 'Quick · 6 Deals',
-                    subtitle: '1 deal per contract',
-                    selected: _selectedMode == 'quick_6',
-                    enabled: !isBusy,
-                    onTap: () => setState(() => _selectedMode = 'quick_6'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ChoiceTile(
+                      title: 'Quick · 6 Deals',
+                      subtitle: '1 deal per contract',
+                      selected: _selectedMode == 'quick_6',
+                      enabled: !isBusy,
+                      onTap: () => setState(() => _selectedMode = 'quick_6'),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 18),
             Text(
@@ -646,14 +662,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
             if (_roomVisibility == 'public') ...[
               const SizedBox(height: 14),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Open Public Rooms',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                  Expanded(
+                    child: Text(
+                      'Open Public Rooms',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   TextButton.icon(
                     key: const Key('refresh_public_rooms_button'),
                     onPressed: isBusy ? null : _refreshPublicRooms,
@@ -1011,23 +1031,34 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   Widget _buildSecondaryActions(BuildContext context, bool isBusy) {
+    final buttonStyle = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    );
     return Row(
       children: [
         Expanded(
           child: OutlinedButton.icon(
             key: const Key('open_rules_button'),
+            style: buttonStyle,
             onPressed: isBusy ? null : _openRules,
             icon: const Icon(Icons.menu_book_rounded),
-            label: const Text('Rules'),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Rules', maxLines: 1, softWrap: false),
+            ),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: OutlinedButton.icon(
             key: const Key('open_stats_button'),
+            style: buttonStyle,
             onPressed: isBusy ? null : _openStatsHistory,
             icon: const Icon(Icons.bar_chart_rounded),
-            label: const Text('Stats & History'),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Stats & History', maxLines: 1, softWrap: false),
+            ),
           ),
         ),
       ],

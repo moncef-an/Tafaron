@@ -191,7 +191,7 @@ class ReussiteBoardView extends StatelessWidget {
               isCompact: isCompact,
               onSlotTap: onSlotTap,
             ),
-            if (i < lanes.length - 1) SizedBox(height: isCompact ? 7 : 9),
+            if (i < lanes.length - 1) const SizedBox(height: 8),
           ],
           if (playableShortCards.isNotEmpty) ...[
             SizedBox(height: isCompact ? 8 : 10),
@@ -283,7 +283,7 @@ class _RankHeaderRow extends StatelessWidget {
             child: Center(
               child: Container(
                 padding: EdgeInsets.symmetric(
-                  horizontal: isCompact ? 5 : 7,
+                  horizontal: isCompact ? 4 : 8,
                   vertical: 2,
                 ),
                 decoration: rank == baseRank
@@ -295,18 +295,24 @@ class _RankHeaderRow extends StatelessWidget {
                         ),
                       )
                     : null,
-                child: Text(
-                  TafaronCardVisuals.shortRank(rank),
-                  style: TextStyle(
-                    fontSize: isCompact ? 11 : 12.5,
-                    fontWeight: rank == baseRank
-                        ? FontWeight.w900
-                        : FontWeight.w700,
-                    color: rank == baseRank
-                        ? (isDark
-                              ? palette.brassBright
-                              : theme.colorScheme.onSecondaryContainer)
-                        : theme.colorScheme.onSurfaceVariant,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    TafaronCardVisuals.shortRank(rank),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: isCompact ? 11 : 12,
+                      fontWeight: rank == baseRank
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: rank == baseRank
+                          ? (isDark
+                                ? palette.brassBright
+                                : theme.colorScheme.onSecondaryContainer)
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -543,26 +549,40 @@ class _SuitLadderRow extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Text(
-              shortRank,
-              style: TextStyle(
-                fontSize: isCompact ? 11.5 : 13,
-                fontWeight: isPlayableFromHand
-                    ? FontWeight.w900
-                    : isValidTarget
-                    ? FontWeight.w700
-                    : FontWeight.w500,
-                color: isPlayableFromHand
-                    ? (isDark
-                          ? palette.brassBright
-                          : theme.colorScheme.onSurface)
-                    : isValidTarget
-                    ? (isDark
-                          ? palette.brassGold
-                          : theme.colorScheme.onSecondaryContainer)
-                    : theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.45,
-                      ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                2,
+                isPlayableFromHand && isCompact ? 8 : 4,
+                2,
+                4,
+              ),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    shortRank,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: isCompact ? 11.5 : 13,
+                      fontWeight: isPlayableFromHand || isValidTarget
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: isPlayableFromHand
+                          ? (isDark
+                                ? palette.brassBright
+                                : theme.colorScheme.onSurface)
+                          : isValidTarget
+                          ? (isDark
+                                ? palette.brassGold
+                                : theme.colorScheme.onSecondaryContainer)
+                          : theme.colorScheme.onSurfaceVariant.withValues(
+                              alpha: 0.45,
+                            ),
+                    ),
+                  ),
+                ),
               ),
             ),
             if (isPlayableFromHand)
@@ -570,8 +590,8 @@ class _SuitLadderRow extends StatelessWidget {
                 top: 4,
                 right: 4,
                 child: Container(
-                  width: 6,
-                  height: 6,
+                  width: 4,
+                  height: 4,
                   decoration: BoxDecoration(
                     color: palette.brassBright,
                     shape: BoxShape.circle,
