@@ -672,14 +672,22 @@ func TestGame_GetLegalPlays(t *testing.T) {
 	g.Announcer = player.North
 	_ = g.SelectContract(contract.RoiDeCoeur)
 
-	// Heart lead restriction: cannot lead heart if hand has non-hearts
-	g.Players[player.North].Hand = []card.Card{
-		{Suit: card.Coeur, Rank: card.Roi},
-		{Suit: card.Pique, Rank: card.As},
-	}
-	plays := g.GetLegalPlays(player.North)
-	if len(plays) != 1 || plays[0].Suit != card.Pique {
-		t.Fatalf("expected only non-hearts playable on lead, got %v", plays)
+	// Leading any card (including Hearts) is allowed across RoiDeCoeur, LesCoeurs, Salade even with mixed hand
+	for _, c := range []contract.Contract{contract.RoiDeCoeur, contract.LesCoeurs, contract.Salade} {
+		g.Status = Waiting
+		g.CurrentContract = 0
+		g.PlayedContracts[player.North][c] = false
+		if err := g.SelectContract(c); err != nil {
+			t.Fatalf("SelectContract(%v) failed: %v", c, err)
+		}
+		g.Players[player.North].Hand = []card.Card{
+			{Suit: card.Coeur, Rank: card.Roi},
+			{Suit: card.Pique, Rank: card.As},
+		}
+		plays := g.GetLegalPlays(player.North)
+		if len(plays) != 2 {
+			t.Fatalf("%v: expected all 2 cards (including Heart) playable on lead, got %v", c, plays)
+		}
 	}
 
 	// Must follow suit when following
@@ -693,7 +701,7 @@ func TestGame_GetLegalPlays(t *testing.T) {
 		{Suit: card.Carreau, Rank: card.Sept},
 		{Suit: card.Pique, Rank: card.As},
 	}
-	plays = g.GetLegalPlays(player.East)
+	plays := g.GetLegalPlays(player.East)
 	if len(plays) != 1 || plays[0].Suit != card.Carreau {
 		t.Fatalf("expected only Carreau playable when following Carreau, got %v", plays)
 	}

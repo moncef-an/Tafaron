@@ -346,3 +346,109 @@ func TestMatch_RoiDeCoeur_EarlyFinishAdvancesCleanly(t *testing.T) {
 		t.Fatalf("expected recorded deal score -40 for East, got %+v", m.History())
 	}
 }
+
+func TestMatch_Standard24_ForcedHeartLeads_ZeroSumInvariants(t *testing.T) {
+	const matchCount = 5
+	expectedDealTotals := map[contract.Contract]int{
+		contract.RoiDeCoeur: -40,
+		contract.LesPlis:    -40,
+		contract.LesDames:   -40,
+		contract.LesCoeurs:  -40,
+		contract.Salade:     -160,
+		contract.Reussite:   320,
+	}
+
+	heartLeadsExecuted := 0
+
+	for mIdx := 0; mIdx < matchCount; mIdx++ {
+		players := makeTestPlayers()
+		bots := [4]bot.Bot{}
+		for i := 0; i < 4; i++ {
+			bots[i], _ = bot.NewBot(bot.DifficultyPlayer, bot.WithSeed(int64(mIdx*10+i+1)))
+		}
+
+		m, err := NewMatch(MatchConfig{
+			ID:      "m-heart-inv",
+			Mode:    ModeStandard24,
+			Players: players,
+			Bots:    bots,
+		})
+		if err != nil {
+			t.Fatalf("NewMatch failed: %v", err)
+		}
+		if err := m.Start(); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		for !m.IsFinished() {
+			if _, err := m.AutoSelectContract(); err != nil {
+				t.Fatalf("AutoSelectContract failed: %v", err)
+			}
+
+			g := m.CurrentGame()
+			for g.Status == game.Playing {
+				curr := g.CurrentTurn
+				if g.CurrentContract != contract.Reussite && g.CurrentTrick.CardsCount == 0 {
+					// Whenever leading a trick and holding at least one Heart, force leading a Heart.
+					legal := g.GetLegalPlays(curr)
+					var heartCard *card.Card
+					for i := range legal {
+						if legal[i].Suit == card.Coeur {
+							c := legal[i]
+							heartCard = &c
+							break
+						}
+					}
+					if heartCard != nil {
+						if err := m.PlayTurn(curr, bot.BotAction{Type: bot.ActionPlayCard, Card: *heartCard}); err != nil {
+							t.Fatalf("forced Heart lead failed in %v (deal %d): %v", g.CurrentContract, m.CurrentDealNumber(), err)
+						}
+						heartLeadsExecuted++
+						continue
+					}
+				}
+				if err := bot.PlayTurn(m.BotAt(curr), g, curr); err != nil {
+					t.Fatalf("PlayTurn failed in %v (deal %d): %v", g.CurrentContract, m.CurrentDealNumber(), err)
+				}
+			}
+
+			if err := m.FinishDeal(); err != nil {
+				t.Fatalf("FinishDeal failed: %v", err)
+			}
+		}
+
+		if len(m.History()) != 24 {
+			t.Fatalf("expected 24 deals, got %d", len(m.History()))
+		}
+
+		seriesTotals := [4]int{}
+		for _, rec := range m.History() {
+			dealSum := 0
+			for p := 0; p < 4; p++ {
+				dealSum += rec.DealScores[p]
+			}
+			if dealSum != expectedDealTotals[rec.Contract] {
+				t.Fatalf("deal %d (%v) score sum %d != %d", rec.DealNumber, rec.Contract, dealSum, expectedDealTotals[rec.Contract])
+			}
+			seriesTotals[rec.SeriesNumber-1] += dealSum
+		}
+
+		for s := 0; s < 4; s++ {
+			if seriesTotals[s] != 0 {
+				t.Fatalf("match %d series %d zero-sum violated: %d", mIdx, s+1, seriesTotals[s])
+			}
+		}
+
+		matchSum := 0
+		for _, p := range m.players {
+			matchSum += p.Score
+		}
+		if matchSum != 0 {
+			t.Fatalf("match %d total zero-sum violated: %d", mIdx, matchSum)
+		}
+	}
+
+	if heartLeadsExecuted == 0 {
+		t.Fatal("expected forced Heart leads to be executed during simulation")
+	}
+}

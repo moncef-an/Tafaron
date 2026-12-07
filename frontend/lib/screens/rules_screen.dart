@@ -278,6 +278,10 @@ class _ContractRuleCard extends StatelessWidget {
     final pointsColor = points >= 0
         ? palette.positiveScore
         : palette.negativeScore;
+    final leadRestrictions = contract.leadRestrictions?.trim();
+    final hasLeadInfo = leadRestrictions != null && leadRestrictions.isNotEmpty;
+    final isUnrestrictedLead =
+        hasLeadInfo && leadRestrictions.toLowerCase().startsWith('none');
 
     return Card(
       child: Padding(
@@ -327,12 +331,14 @@ class _ContractRuleCard extends StatelessWidget {
                 ),
               ),
             ],
-            if (contract.leadRestrictions != null) ...[
+            if (hasLeadInfo) ...[
               const SizedBox(height: 4),
               Text(
-                'Lead Restriction: ${contract.leadRestrictions}',
+                'Lead: $leadRestrictions',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: palette.brassBright,
+                  color: isUnrestrictedLead
+                      ? theme.colorScheme.onSurfaceVariant
+                      : palette.brassBright,
                 ),
               ),
             ],

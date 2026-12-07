@@ -10,7 +10,6 @@ import (
 var (
 	ErrNotPlayerTurn           = errors.New("not player's turn to act")
 	ErrCardNotInHand           = errors.New("card is not in player's hand")
-	ErrHeartLeadForbidden      = errors.New("cannot lead a Heart until Hearts are broken or hand contains only Hearts")
 	ErrMustFollowSuit          = errors.New("must follow the led suit if able")
 	ErrInvalidContractForTrick = errors.New("contract does not use trick-taking rules")
 )

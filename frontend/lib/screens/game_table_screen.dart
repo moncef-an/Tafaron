@@ -1932,10 +1932,10 @@ class _ContractChoiceButton extends StatelessWidget {
 
   String _fallbackDescription(TafaronContract c) {
     return switch (c) {
-      TafaronContract.roiDeCoeur => 'Avoid the King of Hearts (-40). Deal ends immediately when R♥ is taken. Hearts must be broken to lead.',
+      TafaronContract.roiDeCoeur => 'Avoid the King of Hearts (-40). Deal ends immediately when R♥ is taken.',
       TafaronContract.lesPlis => 'Avoid winning tricks (-5 pts per trick).',
       TafaronContract.lesDames => 'Avoid taking Queens (-10 pts per Queen).',
-      TafaronContract.lesCoeurs => 'Avoid taking Hearts (-5 pts per Heart). Hearts must be broken to lead.',
+      TafaronContract.lesCoeurs => 'Avoid taking Hearts (-5 pts per Heart).',
       TafaronContract.reussite =>
         'Domino ladders 7–A. 1st +200, 2nd +120. Ace gives replay.',
       TafaronContract.salade =>

@@ -28,7 +28,7 @@ Go Version: `1.26.5`
   - 32-card deck (Sept to As, 4 suits, no trumps, counter-clockwise rotation).
   - Match setup: player dealt King of Hearts (`Roi de cœur`) is the shuffler (last announcer); player after shuffler is 1st announcer.
   - Match lifecycle: 4 announcers × 6 consecutive contracts per announcer = 24 deals.
-  - Trick rules: Must follow suit; Heart lead forbidden in `RoiDeCoeur`, `LesCoeurs`, and `Salade` unless holding only Hearts.
+  - Trick rules: Must follow suit; leading with Hearts is allowed across all contracts.
   - Réussite: Shedding domino game; base rank set by announcer opening (except 7 or Ace); Ace gives extra turn; ends when 2 players finish (+200, +120, 0, 0).
 
 ## Database Rules (Goose + sqlc)
