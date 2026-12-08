@@ -63,15 +63,24 @@ type wsClient struct {
 	send   chan []byte
 	ctx    context.Context
 	cancel context.CancelFunc
-	once   sync.Once
+	mu     sync.RWMutex
+	closed bool
 }
 
 func (c *wsClient) close() {
-	c.once.Do(func() {
-		c.cancel()
-		close(c.send)
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = true
+	c.cancel()
+	close(c.send)
+	c.mu.Unlock()
+
+	if c.conn != nil {
 		_ = c.conn.Close()
-	})
+	}
 }
 
 func (c *wsClient) enqueue(msg wsOutboundMessage) {
@@ -80,11 +89,23 @@ func (c *wsClient) enqueue(msg wsOutboundMessage) {
 		slog.Error("failed to marshal ws outbound message", "error", err)
 		return
 	}
+
+	c.mu.RLock()
+	if c.closed {
+		c.mu.RUnlock()
+		return
+	}
+	slow := false
 	select {
 	case <-c.ctx.Done():
 	case c.send <- payload:
 	default:
-		// Drop slow client cleanly to prevent blocking
+		slow = true
+	}
+	c.mu.RUnlock()
+
+	if slow {
+		// Drop slow client cleanly outside RLock to prevent blocking or deadlock.
 		c.close()
 	}
 }
