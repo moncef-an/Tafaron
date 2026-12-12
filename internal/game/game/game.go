@@ -42,6 +42,9 @@ type Game struct {
 	// CurrentTrick tracks the 4-card sequence in progress.
 	CurrentTrick Trick
 
+	// CompletedTricks records every 4-card trick completed in the current deal.
+	CompletedTricks []Trick
+
 	// TricksCompleted tracks the number of tricks completed in the current deal (0..8).
 	TricksCompleted int
 
@@ -153,6 +156,7 @@ func (g *Game) SelectContract(c contract.Contract) error {
 	g.Status = Playing
 	g.CurrentTurn = g.Announcer
 	g.CurrentTrick = Trick{}
+	g.CompletedTricks = nil
 	g.TricksCompleted = 0
 	g.DealStats = NewDealStats()
 	g.ReussiteBoard = NewReussiteBoard()
@@ -312,6 +316,7 @@ func (g *Game) PlayCard(pos player.Position, c card.Card) error {
 	winner := g.resolveTrickWinner()
 	g.updateDealStatsForTrick(winner)
 
+	g.CompletedTricks = append(g.CompletedTricks, g.CurrentTrick)
 	g.CurrentTrick = Trick{}
 	g.CurrentTurn = winner
 	g.TricksCompleted++

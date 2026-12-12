@@ -524,6 +524,11 @@ func cloneGameWithHands(original *game.Game, hands [4]deck.Hand) *game.Game {
 			cloned.PlayedContracts[pos] = inner
 		}
 	}
+	// Deep copy CompletedTricks slice
+	if original.CompletedTricks != nil {
+		cloned.CompletedTricks = make([]game.Trick, len(original.CompletedTricks))
+		copy(cloned.CompletedTricks, original.CompletedTricks)
+	}
 	// Deep copy ReussiteBoard.Finishers slice
 	if original.ReussiteBoard.Finishers != nil {
 		cloned.ReussiteBoard.Finishers = make([]player.Position, len(original.ReussiteBoard.Finishers))
