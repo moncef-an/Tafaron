@@ -144,6 +144,7 @@ class MatchWsClient {
   StreamSubscription<dynamic>? _subscription;
   WsConnectionStatus _status = WsConnectionStatus.disconnected;
   String? _currentMatchId;
+  String? _currentPlayerId;
   bool _disposed = false;
   bool _manualDisconnect = false;
 
@@ -154,9 +155,10 @@ class MatchWsClient {
   WsConnectionStatus get status => _status;
   bool get isConnected => _status == WsConnectionStatus.connected;
   String? get currentMatchId => _currentMatchId;
+  WebSocketChannelFactory get channelFactory => _channelFactory;
 
   /// Opens a WebSocket connection for [matchId] and awaits handshake readiness.
-  Future<void> connect(String matchId) async {
+  Future<void> connect(String matchId, {String? playerId}) async {
     if (_disposed) {
       throw StateError('MatchWsClient has been disposed');
     }
@@ -168,9 +170,14 @@ class MatchWsClient {
 
     _manualDisconnect = false;
     _currentMatchId = matchId;
+    _currentPlayerId = playerId?.trim();
     _setStatus(WsConnectionStatus.connecting);
 
-    final wsUri = TafaronApiClient.buildWebSocketUri(baseUrl, matchId);
+    final wsUri = TafaronApiClient.buildWebSocketUri(
+      baseUrl,
+      matchId,
+      playerId: _currentPlayerId,
+    );
     final WebSocketChannel channel;
     try {
       channel = _channelFactory(wsUri);
@@ -294,6 +301,7 @@ class MatchWsClient {
     _subscription = null;
     _channel = null;
     _currentMatchId = null;
+    _currentPlayerId = null;
 
     if (sub != null) {
       await sub.cancel();
@@ -332,7 +340,11 @@ class MatchWsClient {
     if (ch == null || _status != WsConnectionStatus.connected) {
       throw StateError('WebSocket is not connected');
     }
-    ch.sink.add(jsonEncode(payload));
+    final pid = _currentPlayerId;
+    final outbound = (pid != null && pid.isNotEmpty)
+        ? <String, dynamic>{...payload, 'player_id': pid}
+        : payload;
+    ch.sink.add(jsonEncode(outbound));
   }
 
   void _handleInboundRaw(WebSocketChannel source, Object? raw) {

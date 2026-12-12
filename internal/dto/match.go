@@ -52,22 +52,26 @@ type BotEventDTO struct {
 
 // CreateMatchRequest is the payload to start a new match.
 type CreateMatchRequest struct {
-	Mode          string `json:"mode"`           // "standard_24" or "quick_6"
-	Category      string `json:"category"`       // "offline_baby", "offline_player", "offline_expert", "online"
-	PlayerName    string `json:"player_name"`    // defaults to "Player"
-	PlayerPosition int    `json:"player_position"` // defaults to 0 (North)
-	BotDifficulty string `json:"bot_difficulty"` // "baby", "player", "expert"
+	Mode           string          `json:"mode"`                     // "standard_24" or "quick_6"
+	Category       string          `json:"category"`                 // "offline_baby", "offline_player", "offline_expert", "online"
+	PlayerID       string          `json:"player_id,omitempty"`      // optional player identifier
+	PlayerName     string          `json:"player_name"`              // defaults to "Player"
+	PlayerPosition int             `json:"player_position"`          // defaults to 0 (North)
+	BotDifficulty  string          `json:"bot_difficulty"`           // "baby", "player", "expert"
+	OnlinePlayers  []RoomPlayerDTO `json:"online_players,omitempty"` // when len==4, creates a 4-human online match
 }
 
 // SelectContractRequest allows the human announcer to choose a contract.
 type SelectContractRequest struct {
-	Contract string `json:"contract"` // e.g. "roi_de_coeur", "les_plis", etc. or numeric 1-6
+	Contract string `json:"contract"`            // e.g. "roi_de_coeur", "les_plis", etc. or numeric 1-6
+	PlayerID string `json:"player_id,omitempty"` // required in 4-human online matches
 }
 
 // PlayActionRequest allows the human player to play a card or pass.
 type PlayActionRequest struct {
-	Action string   `json:"action"` // "play" or "pass"
-	Card   *CardDTO `json:"card,omitempty"`
+	Action   string   `json:"action"` // "play" or "pass"
+	Card     *CardDTO `json:"card,omitempty"`
+	PlayerID string   `json:"player_id,omitempty"` // required in 4-human online matches
 }
 
 // MatchStateResponse returns full observable state of a match.
@@ -81,6 +85,8 @@ type MatchStateResponse struct {
 	CurrentSeries      int               `json:"current_series"`
 	Shuffler           int               `json:"shuffler"`
 	Announcer          int               `json:"announcer"`
+	HumanPosition      int               `json:"human_position"`
+	PlayerNames        map[string]string `json:"player_names,omitempty"`
 	ActiveContract     *ContractRuleDTO  `json:"active_contract,omitempty"`
 	UnplayedContracts  []string          `json:"unplayed_contracts"`
 	CurrentTurn        int               `json:"current_turn"`

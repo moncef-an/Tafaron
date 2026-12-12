@@ -13,12 +13,18 @@ import (
 
 // MatchHandler handles HTTP requests for starting and interacting with matches.
 type MatchHandler struct {
-	service *service.MatchService
+	service  *service.MatchService
+	matchHub *MatchHub
 }
 
 // NewMatchHandler constructs a MatchHandler.
 func NewMatchHandler(svc *service.MatchService) *MatchHandler {
 	return &MatchHandler{service: svc}
+}
+
+// SetMatchHub attaches a MatchHub so REST match mutations also push updates to WebSocket clients.
+func (h *MatchHandler) SetMatchHub(hub *MatchHub) {
+	h.matchHub = hub
 }
 
 // CreateMatch initializes a new match.
@@ -54,11 +60,16 @@ func (h *MatchHandler) GetMatchState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "match_id is required")
 		return
 	}
+	playerID := r.URL.Query().Get("player_id")
 
-	state, err := h.service.GetMatchState(r.Context(), matchID)
+	state, err := h.service.GetMatchStateForPlayer(r.Context(), matchID, playerID)
 	if err != nil {
 		if errors.Is(err, service.ErrMatchNotFound) {
 			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
+		if errors.Is(err, service.ErrPlayerNotInMatch) {
+			writeError(w, http.StatusForbidden, "player is not seated in this match")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to query match state")
@@ -87,16 +98,28 @@ func (h *MatchHandler) SelectContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.SelectContract(r.Context(), matchID, req)
+	playerID := req.PlayerID
+	if playerID == "" {
+		playerID = r.URL.Query().Get("player_id")
+	}
+
+	resp, err := h.service.SelectContractForPlayer(r.Context(), matchID, playerID, req)
 	if err != nil {
 		if errors.Is(err, service.ErrMatchNotFound) {
 			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
+		if errors.Is(err, service.ErrPlayerNotInMatch) {
+			writeError(w, http.StatusForbidden, "player is not seated in this match")
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
+	if h.matchHub != nil {
+		h.matchHub.BroadcastMatch(r.Context(), h.service, matchID, resp.Action, resp.BotEvents, nil)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -119,16 +142,28 @@ func (h *MatchHandler) PlayAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.PlayAction(r.Context(), matchID, req)
+	playerID := req.PlayerID
+	if playerID == "" {
+		playerID = r.URL.Query().Get("player_id")
+	}
+
+	resp, err := h.service.PlayActionForPlayer(r.Context(), matchID, playerID, req)
 	if err != nil {
 		if errors.Is(err, service.ErrMatchNotFound) {
 			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
+		if errors.Is(err, service.ErrPlayerNotInMatch) {
+			writeError(w, http.StatusForbidden, "player is not seated in this match")
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
+	if h.matchHub != nil {
+		h.matchHub.BroadcastMatch(r.Context(), h.service, matchID, resp.Action, resp.BotEvents, nil)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -139,16 +174,24 @@ func (h *MatchHandler) NextDeal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "match_id is required")
 		return
 	}
+	playerID := r.URL.Query().Get("player_id")
 
-	state, err := h.service.NextDeal(r.Context(), matchID)
+	state, err := h.service.NextDealForPlayer(r.Context(), matchID, playerID)
 	if err != nil {
 		if errors.Is(err, service.ErrMatchNotFound) {
 			writeError(w, http.StatusNotFound, "match not found")
+			return
+		}
+		if errors.Is(err, service.ErrPlayerNotInMatch) {
+			writeError(w, http.StatusForbidden, "player is not seated in this match")
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
+	if h.matchHub != nil {
+		h.matchHub.BroadcastMatch(r.Context(), h.service, matchID, "next_deal", nil, nil)
+	}
 	writeJSON(w, http.StatusOK, state)
 }

@@ -162,6 +162,8 @@ func writeRoomError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrRoomNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, service.ErrNotRoomHost):
+		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, service.ErrRoomFull),
 		errors.Is(err, service.ErrRoomAlreadyStarted):
 		writeError(w, http.StatusConflict, err.Error())

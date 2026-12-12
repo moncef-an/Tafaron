@@ -21,6 +21,8 @@ const (
 	RoomStatusStarted = "started"
 	VisibilityPublic  = "public"
 	VisibilityPrivate = "private"
+	waitingRoomTTL    = 30 * time.Minute
+	reaperInterval    = 1 * time.Minute
 
 	roomCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
@@ -33,7 +35,13 @@ var (
 	ErrInvalidRoomMode    = errors.New("mode must be 'standard_24' or 'quick_6'")
 	ErrNotEnoughPlayers   = errors.New("not enough players to start room")
 	ErrPlayerNotInRoom    = errors.New("player is not in room")
+	ErrNotRoomHost        = errors.New("only the room host can start the room")
 )
+
+// RoomEventNotifier receives room lifecycle events for real-time fan-out.
+type RoomEventNotifier interface {
+	NotifyRoom(roomID string, event dto.RoomWSEvent)
+}
 
 type onlineRoom struct {
 	id           string
@@ -45,6 +53,7 @@ type onlineRoom struct {
 	players      []dto.RoomPlayerDTO
 	matchID      string
 	createdAt    time.Time
+	lastActivity time.Time
 }
 
 // RoomService manages online multiplayer rooms and public matchmaking.
@@ -53,6 +62,7 @@ type RoomService struct {
 	rooms     map[string]*onlineRoom
 	codeIndex map[string]string // uppercase code -> roomID
 	matchSvc  *MatchService
+	notifier  RoomEventNotifier
 }
 
 // NewRoomService constructs a RoomService backed by MatchService.
@@ -61,6 +71,49 @@ func NewRoomService(matchSvc *MatchService) *RoomService {
 		rooms:     make(map[string]*onlineRoom),
 		codeIndex: make(map[string]string),
 		matchSvc:  matchSvc,
+	}
+}
+
+// SetNotifier attaches a real-time room event notifier (e.g., WebSocket RoomHub).
+func (s *RoomService) SetNotifier(n RoomEventNotifier) {
+	s.mu.Lock()
+	s.notifier = n
+	s.mu.Unlock()
+}
+
+// StartReaper launches a background ticker goroutine that evicts stale waiting rooms
+// until ctx is cancelled.
+func (s *RoomService) StartReaper(ctx context.Context) {
+	ticker := time.NewTicker(reaperInterval)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				s.EvictStaleRooms(now)
+			}
+		}
+	}()
+}
+
+// EvictStaleRooms removes waiting rooms whose lastActivity exceeds waitingRoomTTL.
+func (s *RoomService) EvictStaleRooms(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for id, r := range s.rooms {
+		if r.status == RoomStatusWaiting && now.Sub(r.lastActivity) > waitingRoomTTL {
+			delete(s.codeIndex, r.code)
+			delete(s.rooms, id)
+		}
+	}
+}
+
+func (s *RoomService) emitRoomEvent(notifier RoomEventNotifier, roomID string, event dto.RoomWSEvent) {
+	if notifier != nil {
+		notifier.NotifyRoom(roomID, event)
 	}
 }
 
@@ -108,7 +161,6 @@ func (s *RoomService) MatchmakePublic(_ context.Context, req dto.MatchmakeReques
 	playerName := sanitizePlayerName(req.PlayerName)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	// Check if player is already in a waiting public room of this mode, or collect candidates.
 	var candidates []*onlineRoom
@@ -119,6 +171,7 @@ func (s *RoomService) MatchmakePublic(_ context.Context, req dto.MatchmakeReques
 		for _, p := range r.players {
 			if p.PlayerID == playerID {
 				res := roomToDTO(r)
+				s.mu.Unlock()
 				return &res, nil
 			}
 		}
@@ -139,16 +192,26 @@ func (s *RoomService) MatchmakePublic(_ context.Context, req dto.MatchmakeReques
 			Position:   len(target.players),
 			IsHost:     false,
 		})
+		target.lastActivity = time.Now()
 		res := roomToDTO(target)
+		notifier := s.notifier
+		s.mu.Unlock()
+
+		s.emitRoomEvent(notifier, res.RoomID, dto.RoomWSEvent{
+			Type: "player_joined",
+			Room: &res,
+		})
 		return &res, nil
 	}
 
 	room, err := s.createRoomLocked(VisibilityPublic, mode, playerID, playerName)
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 
 	res := roomToDTO(room)
+	s.mu.Unlock()
 	return &res, nil
 }
 
@@ -190,18 +253,20 @@ func (s *RoomService) JoinRoomByCode(_ context.Context, req dto.JoinRoomRequest)
 	playerName := sanitizePlayerName(req.PlayerName)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	roomID, ok := s.codeIndex[code]
 	if !ok {
+		s.mu.Unlock()
 		return nil, ErrRoomNotFound
 	}
 	room, ok := s.rooms[roomID]
 	if !ok {
+		s.mu.Unlock()
 		return nil, ErrRoomNotFound
 	}
 
 	if room.status != RoomStatusWaiting {
+		s.mu.Unlock()
 		return nil, ErrRoomAlreadyStarted
 	}
 
@@ -209,11 +274,13 @@ func (s *RoomService) JoinRoomByCode(_ context.Context, req dto.JoinRoomRequest)
 	for _, p := range room.players {
 		if p.PlayerID == playerID {
 			res := roomToDTO(room)
+			s.mu.Unlock()
 			return &res, nil
 		}
 	}
 
 	if len(room.players) >= RoomMaxPlayers {
+		s.mu.Unlock()
 		return nil, ErrRoomFull
 	}
 
@@ -223,8 +290,16 @@ func (s *RoomService) JoinRoomByCode(_ context.Context, req dto.JoinRoomRequest)
 		Position:   len(room.players),
 		IsHost:     false,
 	})
+	room.lastActivity = time.Now()
 
 	res := roomToDTO(room)
+	notifier := s.notifier
+	s.mu.Unlock()
+
+	s.emitRoomEvent(notifier, res.RoomID, dto.RoomWSEvent{
+		Type: "player_joined",
+		Room: &res,
+	})
 	return &res, nil
 }
 
@@ -242,41 +317,47 @@ func (s *RoomService) GetRoom(_ context.Context, roomID string) (*dto.RoomDTO, e
 	return &res, nil
 }
 
-// StartRoom transitions a waiting room with exactly 4 players to started and creates a match.
-func (s *RoomService) StartRoom(ctx context.Context, roomID string, _ dto.RoomActionRequest) (*dto.RoomDTO, error) {
+// StartRoom transitions a waiting room with exactly 4 players to started and creates a 4-human match.
+func (s *RoomService) StartRoom(ctx context.Context, roomID string, req dto.RoomActionRequest) (*dto.RoomDTO, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	room, ok := s.rooms[roomID]
 	if !ok {
+		s.mu.Unlock()
 		return nil, ErrRoomNotFound
 	}
 
 	if room.status != RoomStatusWaiting {
+		s.mu.Unlock()
 		return nil, ErrRoomAlreadyStarted
+	}
+
+	if caller := strings.TrimSpace(req.PlayerID); caller != "" && caller != room.hostPlayerID {
+		s.mu.Unlock()
+		return nil, ErrNotRoomHost
 	}
 
 	count := len(room.players)
 	if count < RoomMaxPlayers {
+		s.mu.Unlock()
 		return nil, fmt.Errorf("%w: Exactly 4 players are required to start (currently %d/4).", ErrNotEnoughPlayers, count)
 	}
 	if count > RoomMaxPlayers {
+		s.mu.Unlock()
 		return nil, fmt.Errorf("%w: cannot exceed 4 players (currently %d/4)", ErrRoomFull, count)
 	}
 
 	var matchID string
 	if s.matchSvc != nil {
-		hostName := "Player"
-		if len(room.players) > 0 {
-			hostName = room.players[0].PlayerName
-		}
+		onlinePlayers := make([]dto.RoomPlayerDTO, len(room.players))
+		copy(onlinePlayers, room.players)
 		matchState, err := s.matchSvc.CreateMatch(ctx, dto.CreateMatchRequest{
-			Mode:           room.mode,
-			Category:       "online",
-			PlayerName:     hostName,
-			PlayerPosition: 0,
+			Mode:          room.mode,
+			Category:      "online",
+			OnlinePlayers: onlinePlayers,
 		})
 		if err != nil {
+			s.mu.Unlock()
 			return nil, fmt.Errorf("create match for room: %w", err)
 		}
 		matchID = matchState.MatchID
@@ -286,8 +367,17 @@ func (s *RoomService) StartRoom(ctx context.Context, roomID string, _ dto.RoomAc
 
 	room.status = RoomStatusStarted
 	room.matchID = matchID
+	room.lastActivity = time.Now()
 
 	res := roomToDTO(room)
+	notifier := s.notifier
+	s.mu.Unlock()
+
+	s.emitRoomEvent(notifier, res.RoomID, dto.RoomWSEvent{
+		Type:    "room_started",
+		Room:    &res,
+		MatchID: matchID,
+	})
 	return &res, nil
 }
 
@@ -299,14 +389,15 @@ func (s *RoomService) LeaveRoom(_ context.Context, roomID string, req dto.RoomAc
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	room, ok := s.rooms[roomID]
 	if !ok {
+		s.mu.Unlock()
 		return nil, ErrRoomNotFound
 	}
 
 	if room.status != RoomStatusWaiting {
+		s.mu.Unlock()
 		return nil, ErrRoomAlreadyStarted
 	}
 
@@ -318,6 +409,7 @@ func (s *RoomService) LeaveRoom(_ context.Context, roomID string, req dto.RoomAc
 		}
 	}
 	if idx == -1 {
+		s.mu.Unlock()
 		return nil, ErrPlayerNotInRoom
 	}
 
@@ -326,7 +418,7 @@ func (s *RoomService) LeaveRoom(_ context.Context, roomID string, req dto.RoomAc
 	if len(room.players) == 0 {
 		delete(s.codeIndex, room.code)
 		delete(s.rooms, room.id)
-		return &dto.RoomDTO{
+		res := &dto.RoomDTO{
 			RoomID:     room.id,
 			Code:       room.code,
 			Visibility: room.visibility,
@@ -334,7 +426,14 @@ func (s *RoomService) LeaveRoom(_ context.Context, roomID string, req dto.RoomAc
 			Mode:       room.mode,
 			MaxPlayers: RoomMaxPlayers,
 			Players:    []dto.RoomPlayerDTO{},
-		}, nil
+		}
+		notifier := s.notifier
+		s.mu.Unlock()
+		s.emitRoomEvent(notifier, room.id, dto.RoomWSEvent{
+			Type: "player_left",
+			Room: res,
+		})
+		return res, nil
 	}
 
 	// Re-index positions and reassign host if needed.
@@ -343,8 +442,16 @@ func (s *RoomService) LeaveRoom(_ context.Context, roomID string, req dto.RoomAc
 		room.players[i].IsHost = i == 0
 	}
 	room.hostPlayerID = room.players[0].PlayerID
+	room.lastActivity = time.Now()
 
 	res := roomToDTO(room)
+	notifier := s.notifier
+	s.mu.Unlock()
+
+	s.emitRoomEvent(notifier, res.RoomID, dto.RoomWSEvent{
+		Type: "player_left",
+		Room: &res,
+	})
 	return &res, nil
 }
 
@@ -354,6 +461,7 @@ func (s *RoomService) createRoomLocked(visibility, mode, playerID, playerName st
 		return nil, fmt.Errorf("generate room code: %w", err)
 	}
 
+	now := time.Now()
 	roomID := generateUUID()
 	room := &onlineRoom{
 		id:           roomID,
@@ -370,7 +478,8 @@ func (s *RoomService) createRoomLocked(visibility, mode, playerID, playerName st
 				IsHost:     true,
 			},
 		},
-		createdAt: time.Now(),
+		createdAt:    now,
+		lastActivity: now,
 	}
 
 	s.rooms[roomID] = room

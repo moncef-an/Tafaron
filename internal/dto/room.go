@@ -52,3 +52,11 @@ type RoomDTO struct {
 type PublicRoomsResponse struct {
 	Rooms []RoomDTO `json:"rooms"`
 }
+
+// RoomWSEvent represents a real-time room lifecycle message pushed over WebSocket.
+type RoomWSEvent struct {
+	Type    string   `json:"type"` // "room_state", "player_joined", "player_left", "room_started", "error"
+	Room    *RoomDTO `json:"room,omitempty"`
+	MatchID string   `json:"match_id,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}

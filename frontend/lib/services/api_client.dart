@@ -137,7 +137,34 @@ class TafaronApiClient {
 
   /// Builds the WebSocket URI (`ws(s)://<host>/api/v1/matches/{matchId}/ws`)
   /// from an HTTP/HTTPS or WS/WSS [baseUrl].
-  static Uri buildWebSocketUri(String baseUrl, String matchId) {
+  static Uri buildWebSocketUri(
+    String baseUrl,
+    String matchId, {
+    String? playerId,
+  }) {
+    final normalized = normalizeBaseUrl(baseUrl);
+    final httpUri = Uri.parse(normalized);
+    final wsScheme = switch (httpUri.scheme) {
+      'https' || 'wss' => 'wss',
+      _ => 'ws',
+    };
+    final basePath = httpUri.path.endsWith('/')
+        ? httpUri.path.substring(0, httpUri.path.length - 1)
+        : httpUri.path;
+    final trimmedPlayer = playerId?.trim();
+    return httpUri.replace(
+      scheme: wsScheme,
+      path: '$basePath/api/v1/matches/${Uri.encodeComponent(matchId)}/ws',
+      queryParameters: (trimmedPlayer != null && trimmedPlayer.isNotEmpty)
+          ? <String, String>{'player_id': trimmedPlayer}
+          : null,
+      fragment: null,
+    );
+  }
+
+  /// Builds the WebSocket URI (`ws(s)://<host>/api/v1/rooms/{roomId}/ws`)
+  /// for real-time waiting-room updates.
+  static Uri buildRoomWebSocketUri(String baseUrl, String roomId) {
     final normalized = normalizeBaseUrl(baseUrl);
     final httpUri = Uri.parse(normalized);
     final wsScheme = switch (httpUri.scheme) {
@@ -149,7 +176,7 @@ class TafaronApiClient {
         : httpUri.path;
     return httpUri.replace(
       scheme: wsScheme,
-      path: '$basePath/api/v1/matches/${Uri.encodeComponent(matchId)}/ws',
+      path: '$basePath/api/v1/rooms/${Uri.encodeComponent(roomId)}/ws',
       query: null,
       fragment: null,
     );
@@ -204,9 +231,18 @@ class TafaronApiClient {
   }
 
   /// `GET /api/v1/matches/{match_id}`
-  Future<MatchStateModel> getMatchState(String matchId) async {
+  Future<MatchStateModel> getMatchState(
+    String matchId, {
+    String? playerId,
+  }) async {
+    final trimmedPlayer = playerId?.trim();
     final json = await _getJsonMap(
-      _endpoint('/matches/${Uri.encodeComponent(matchId)}'),
+      _endpoint(
+        '/matches/${Uri.encodeComponent(matchId)}',
+        (trimmedPlayer != null && trimmedPlayer.isNotEmpty)
+            ? <String, String>{'player_id': trimmedPlayer}
+            : null,
+      ),
     );
     return MatchStateModel.fromJson(json);
   }
@@ -217,12 +253,18 @@ class TafaronApiClient {
   /// into backend-accepted slugs (`"roi_de_coeur"`).
   Future<PlayActionResponseModel> selectContract(
     String matchId,
-    String contract,
-  ) async {
+    String contract, {
+    String? playerId,
+  }) async {
     final slug = ContractMapper.toSlug(contract);
+    final trimmedPlayer = playerId?.trim();
     final json = await _postJsonMap(
       _endpoint('/matches/${Uri.encodeComponent(matchId)}/contract'),
-      body: <String, dynamic>{'contract': slug},
+      body: <String, dynamic>{
+        'contract': slug,
+        if (trimmedPlayer != null && trimmedPlayer.isNotEmpty)
+          'player_id': trimmedPlayer,
+      },
     );
     return PlayActionResponseModel.fromJson(json);
   }
@@ -232,31 +274,48 @@ class TafaronApiClient {
     String matchId, {
     required String action,
     CardModel? card,
+    String? playerId,
   }) async {
+    final trimmedPlayer = playerId?.trim();
     final json = await _postJsonMap(
       _endpoint('/matches/${Uri.encodeComponent(matchId)}/play'),
       body: <String, dynamic>{
         'action': action,
         if (card != null) 'card': card.toJson(),
+        if (trimmedPlayer != null && trimmedPlayer.isNotEmpty)
+          'player_id': trimmedPlayer,
       },
     );
     return PlayActionResponseModel.fromJson(json);
   }
 
   /// Convenience wrapper for playing [card] via REST.
-  Future<PlayActionResponseModel> playCard(String matchId, CardModel card) {
-    return playAction(matchId, action: 'play', card: card);
+  Future<PlayActionResponseModel> playCard(
+    String matchId,
+    CardModel card, {
+    String? playerId,
+  }) {
+    return playAction(matchId, action: 'play', card: card, playerId: playerId);
   }
 
   /// Convenience wrapper for passing in Réussite via REST.
-  Future<PlayActionResponseModel> passReussite(String matchId) {
-    return playAction(matchId, action: 'pass');
+  Future<PlayActionResponseModel> passReussite(
+    String matchId, {
+    String? playerId,
+  }) {
+    return playAction(matchId, action: 'pass', playerId: playerId);
   }
 
   /// `POST /api/v1/matches/{match_id}/next-deal`
-  Future<MatchStateModel> nextDeal(String matchId) async {
+  Future<MatchStateModel> nextDeal(String matchId, {String? playerId}) async {
+    final trimmedPlayer = playerId?.trim();
     final json = await _postJsonMap(
-      _endpoint('/matches/${Uri.encodeComponent(matchId)}/next-deal'),
+      _endpoint(
+        '/matches/${Uri.encodeComponent(matchId)}/next-deal',
+        (trimmedPlayer != null && trimmedPlayer.isNotEmpty)
+            ? <String, String>{'player_id': trimmedPlayer}
+            : null,
+      ),
     );
     return MatchStateModel.fromJson(json);
   }

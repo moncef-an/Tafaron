@@ -63,6 +63,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
   late final TextEditingController _roomCodeController;
+  late final String _sessionPlayerId;
   late int _selectedSeat;
   late String _selectedMode;
   late String _selectedDifficulty;
@@ -84,6 +85,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
     _selectedSeat = widget.initialConfig.playerPosition;
     _selectedMode = widget.initialConfig.mode;
     _selectedDifficulty = widget.initialConfig.botDifficulty;
+    _sessionPlayerId =
+        'player_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${identityHashCode(this).toRadixString(36)}';
   }
 
   @override
@@ -530,6 +533,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
     await activeController.createOnlineRoom(
       visibility: _roomVisibility,
+      playerId: _sessionPlayerId,
       playerName: config.playerName,
       mode: config.mode,
     );
@@ -543,6 +547,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       return;
     }
     await activeController.matchmakePublic(
+      playerId: _sessionPlayerId,
       playerName: config.playerName,
       mode: config.mode,
     );
@@ -565,6 +570,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
     await activeController.joinPrivateRoom(
       code: explicitCode ?? _roomCodeController.text,
+      playerId: _sessionPlayerId,
       playerName: config.playerName,
     );
   }
@@ -931,7 +937,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   key: const Key('start_room_button'),
                   onPressed: isBusy
                       ? null
-                      : () => widget.controller.startCurrentRoom(),
+                      : () => widget.controller.startCurrentRoom(
+                          playerId: _sessionPlayerId,
+                        ),
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('Start Match'),
                 ),
@@ -947,7 +955,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   key: const Key('leave_room_button'),
                   onPressed: isBusy
                       ? null
-                      : () => widget.controller.leaveCurrentRoom(),
+                      : () => widget.controller.leaveCurrentRoom(
+                          playerId: _sessionPlayerId,
+                        ),
                   icon: const Icon(Icons.exit_to_app_rounded),
                   label: const Text('Leave'),
                 ),
