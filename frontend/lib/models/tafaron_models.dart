@@ -831,6 +831,8 @@ class MatchStateModel {
     required this.mustPass,
     this.activeContract,
     this.unplayedContracts = const <String>[],
+    this.humanPosition,
+    this.playerNames = const <String, String>{},
     this.humanHand = const <CardModel>[],
     this.legalPlays = const <CardModel>[],
     this.opponentCardCounts = const <String, int>{},
@@ -859,6 +861,8 @@ class MatchStateModel {
       currentSeries: _asInt(json['current_series']),
       shuffler: _asInt(json['shuffler']),
       announcer: _asInt(json['announcer']),
+      humanPosition: _asNullableInt(json['human_position']),
+      playerNames: _asStringMap(json['player_names']),
       activeContract: rawActiveContract is Map<String, dynamic>
           ? ContractRuleModel.fromJson(rawActiveContract)
           : null,
@@ -897,6 +901,8 @@ class MatchStateModel {
   final int currentSeries;
   final int shuffler;
   final int announcer;
+  final int? humanPosition;
+  final Map<String, String> playerNames;
   final ContractRuleModel? activeContract;
   final List<String> unplayedContracts;
   final int currentTurn;
@@ -918,9 +924,9 @@ class MatchStateModel {
   bool get isDealFinished => status == 'deal_finished';
   bool get isMatchFinished => status == 'match_finished';
 
-  /// Infers the human player's seat (`0..3`) from `opponent_card_counts`.
+  /// Seat position (`0..3`) reported by backend or inferred from `opponent_card_counts`.
   int? get inferredHumanPosition =>
-      TafaronSeat.inferHumanPosition(opponentCardCounts);
+      humanPosition ?? TafaronSeat.inferHumanPosition(opponentCardCounts);
 
   /// Parsed contract enums corresponding to [unplayedContracts].
   List<TafaronContract> get unplayedContractTypes => unplayedContracts
@@ -1583,6 +1589,7 @@ class RoomModel {
   int get playerCount => players.length;
   bool get isFull => playerCount >= maxPlayers;
   bool get canStart => playerCount == maxPlayers;
+  bool get isWaiting => !hasMatchStarted && status.toLowerCase() == 'waiting';
   bool get hasMatchStarted => matchId != null && matchId!.isNotEmpty;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -1739,4 +1746,52 @@ List<T> _asModelList<T>(
     }
   }
   return List<T>.unmodifiable(items);
+}
+
+Map<String, String> _asStringMap(Object? value) {
+  if (value is! Map) {
+    return const <String, String>{};
+  }
+  final result = <String, String>{};
+  for (final entry in value.entries) {
+    final val = _asString(entry.value);
+    if (val.isNotEmpty) {
+      result[entry.key.toString()] = val;
+    }
+  }
+  return Map<String, String>.unmodifiable(result);
+}
+
+/// Real-time waiting-room WebSocket event matching backend `dto.RoomWSEvent`.
+@immutable
+class RoomWsEventModel {
+  const RoomWsEventModel({
+    required this.type,
+    this.room,
+    this.matchId,
+    this.error,
+  });
+
+  factory RoomWsEventModel.fromJson(Map<String, dynamic> json) {
+    final rawRoom = json['room'];
+    final rawMatchId = _asString(json['match_id']).trim();
+    final rawError = _asString(json['error']).trim();
+    return RoomWsEventModel(
+      type: _asString(json['type']).trim().toLowerCase(),
+      room: rawRoom is Map<String, dynamic>
+          ? RoomModel.fromJson(rawRoom)
+          : (rawRoom is Map
+                ? RoomModel.fromJson(
+                    rawRoom.map((k, v) => MapEntry(k.toString(), v)),
+                  )
+                : null),
+      matchId: rawMatchId.isEmpty ? null : rawMatchId,
+      error: rawError.isEmpty ? null : rawError,
+    );
+  }
+
+  final String type;
+  final RoomModel? room;
+  final String? matchId;
+  final String? error;
 }

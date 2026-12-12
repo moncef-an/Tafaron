@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/tafaron_models.dart';
 import '../services/api_client.dart';
@@ -45,6 +47,7 @@ class MatchController extends ChangeNotifier {
     Duration actionTimeout = const Duration(seconds: 10),
     Duration wsReconnectBaseDelay = const Duration(seconds: 1),
     int maxWsReconnectAttempts = 5,
+    Duration roomPollInterval = const Duration(seconds: 2),
   }) {
     final effectiveApi = apiClient ?? TafaronApiClient();
     final effectiveWs =
@@ -58,6 +61,7 @@ class MatchController extends ChangeNotifier {
       actionTimeout,
       wsReconnectBaseDelay,
       maxWsReconnectAttempts,
+      roomPollInterval,
     );
   }
 
@@ -70,6 +74,7 @@ class MatchController extends ChangeNotifier {
     this._actionTimeout,
     this._wsReconnectBaseDelay,
     this._maxWsReconnectAttempts,
+    this._roomPollInterval,
   ) {
     _wsSubscription = _wsClient.events.listen(_onWsEvent);
     _wsConnected = _wsClient.isConnected;
@@ -82,6 +87,7 @@ class MatchController extends ChangeNotifier {
   final Duration _actionTimeout;
   final Duration _wsReconnectBaseDelay;
   final int _maxWsReconnectAttempts;
+  final Duration _roomPollInterval;
   final String defaultPlayerId;
 
   StreamSubscription<WsInboundEvent>? _wsSubscription;
@@ -91,6 +97,14 @@ class MatchController extends ChangeNotifier {
   bool _wsReconnectInFlight = false;
   bool _intentionalWsDisconnect = false;
   bool _autoReconnectEligible = false;
+
+  String? _onlinePlayerId;
+  WebSocketChannel? _roomWsChannel;
+  StreamSubscription<dynamic>? _roomWsSubscription;
+  Timer? _roomPollTimer;
+  bool _roomWsConnected = false;
+  bool _roomPollInFlight = false;
+  int _roomSessionGeneration = 0;
 
   MatchStateModel? _matchState;
   RulesModel? _rules;
@@ -256,6 +270,8 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight) {
       return false;
     }
+    _stopRoomSync();
+    _onlinePlayerId = null;
     _actionInFlight = true;
     final generation = ++_matchSessionGeneration;
     _beginBusy();
@@ -315,6 +331,8 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight) {
       return false;
     }
+    _stopRoomSync();
+    _onlinePlayerId = null;
     _actionInFlight = true;
     _beginBusy();
     _errorMessage = null;
@@ -339,7 +357,11 @@ class MatchController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _attachToMatchInternal(String matchId) async {
+  Future<bool> _attachToMatchInternal(
+    String matchId, {
+    String? onlinePlayerId,
+  }) async {
+    _stopRoomSync();
     final generation = ++_matchSessionGeneration;
     _cancelWsReconnectTimer();
     _wsReconnectAttempts = 0;
@@ -354,8 +376,12 @@ class MatchController extends ChangeNotifier {
       return false;
     }
 
+    _onlinePlayerId = onlinePlayerId;
     _resetMatchTracking();
-    final state = await _apiClient.getMatchState(matchId);
+    final state = await _apiClient.getMatchState(
+      matchId,
+      playerId: onlinePlayerId,
+    );
     if (_disposed || generation != _matchSessionGeneration) {
       return false;
     }
@@ -385,6 +411,8 @@ class MatchController extends ChangeNotifier {
     if (_disposed) {
       return;
     }
+    _stopRoomSync();
+    _onlinePlayerId = null;
     final generation = ++_matchSessionGeneration;
     _cancelWsReconnectTimer();
     _wsReconnectAttempts = 0;
@@ -417,6 +445,8 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight) {
       return null;
     }
+    _stopRoomSync();
+    final activePlayerId = playerId ?? defaultPlayerId;
     _actionInFlight = true;
     _beginBusy();
     _errorMessage = null;
@@ -425,16 +455,22 @@ class MatchController extends ChangeNotifier {
     try {
       final room = await _apiClient.createRoom(
         visibility: visibility,
-        playerId: playerId ?? defaultPlayerId,
+        playerId: activePlayerId,
         playerName: playerName,
         mode: mode,
       );
       if (_disposed) {
         return null;
       }
+      _onlinePlayerId = activePlayerId;
       _currentRoom = room;
       if (room.hasMatchStarted) {
-        await _attachToMatchInternal(room.matchId!);
+        await _attachToMatchInternal(
+          room.matchId!,
+          onlinePlayerId: activePlayerId,
+        );
+      } else {
+        _startRoomSync(room.roomId, activePlayerId);
       }
       return room;
     } on ApiException catch (e) {
@@ -463,6 +499,8 @@ class MatchController extends ChangeNotifier {
     if (_disposed || _actionInFlight) {
       return null;
     }
+    _stopRoomSync();
+    final activePlayerId = playerId ?? defaultPlayerId;
     _actionInFlight = true;
     _beginBusy();
     _errorMessage = null;
@@ -470,16 +508,22 @@ class MatchController extends ChangeNotifier {
 
     try {
       final room = await _apiClient.matchmakePublicRoom(
-        playerId: playerId ?? defaultPlayerId,
+        playerId: activePlayerId,
         playerName: playerName,
         mode: mode,
       );
       if (_disposed) {
         return null;
       }
+      _onlinePlayerId = activePlayerId;
       _currentRoom = room;
       if (room.hasMatchStarted) {
-        await _attachToMatchInternal(room.matchId!);
+        await _attachToMatchInternal(
+          room.matchId!,
+          onlinePlayerId: activePlayerId,
+        );
+      } else {
+        _startRoomSync(room.roomId, activePlayerId);
       }
       return room;
     } on ApiException catch (e) {
@@ -559,6 +603,8 @@ class MatchController extends ChangeNotifier {
       }
     }
 
+    _stopRoomSync();
+    final activePlayerId = playerId ?? defaultPlayerId;
     _actionInFlight = true;
     _beginBusy();
     _errorMessage = null;
@@ -567,7 +613,7 @@ class MatchController extends ChangeNotifier {
     try {
       final room = await _apiClient.joinRoomByCode(
         code: trimmedCode,
-        playerId: playerId ?? defaultPlayerId,
+        playerId: activePlayerId,
         playerName: playerName,
       );
       if (_disposed) {
@@ -578,9 +624,15 @@ class MatchController extends ChangeNotifier {
             'Room is full (${room.playerCount}/4 players). Maximum is 4.';
         return null;
       }
+      _onlinePlayerId = activePlayerId;
       _currentRoom = room;
       if (room.hasMatchStarted) {
-        await _attachToMatchInternal(room.matchId!);
+        await _attachToMatchInternal(
+          room.matchId!,
+          onlinePlayerId: activePlayerId,
+        );
+      } else {
+        _startRoomSync(room.roomId, activePlayerId);
       }
       return room;
     } on ApiException catch (e) {
@@ -618,7 +670,10 @@ class MatchController extends ChangeNotifier {
       }
       _currentRoom = fresh;
       if (fresh.hasMatchStarted) {
-        await _attachToMatchInternal(fresh.matchId!);
+        await _attachToMatchInternal(
+          fresh.matchId!,
+          onlinePlayerId: _onlinePlayerId ?? defaultPlayerId,
+        );
       }
       return fresh;
     } on ApiException catch (e) {
@@ -663,16 +718,20 @@ class MatchController extends ChangeNotifier {
     _notifySafely();
 
     try {
+      final activePlayerId = playerId ?? _onlinePlayerId ?? defaultPlayerId;
       final started = await _apiClient.startRoom(
         roomId: room.roomId,
-        playerId: playerId ?? defaultPlayerId,
+        playerId: activePlayerId,
       );
       if (_disposed) {
         return false;
       }
       _currentRoom = started;
       if (started.hasMatchStarted) {
-        await _attachToMatchInternal(started.matchId!);
+        await _attachToMatchInternal(
+          started.matchId!,
+          onlinePlayerId: activePlayerId,
+        );
       }
       return true;
     } on ApiException catch (e) {
@@ -698,6 +757,7 @@ class MatchController extends ChangeNotifier {
     if (_disposed || room == null) {
       return;
     }
+    _stopRoomSync();
     _beginBusy();
     _errorMessage = null;
     _notifySafely();
@@ -705,10 +765,11 @@ class MatchController extends ChangeNotifier {
     try {
       await _apiClient.leaveRoom(
         roomId: room.roomId,
-        playerId: playerId ?? defaultPlayerId,
+        playerId: playerId ?? _onlinePlayerId ?? defaultPlayerId,
       );
       if (!_disposed) {
         _currentRoom = null;
+        _onlinePlayerId = null;
       }
     } on ApiException catch (e) {
       if (!_disposed) {
@@ -739,6 +800,7 @@ class MatchController extends ChangeNotifier {
         final resp = await _apiClient.selectContract(
           state.matchId,
           normalizedSlug,
+          playerId: _onlinePlayerId,
         );
         if (_disposed || generation != _matchSessionGeneration) {
           return;
@@ -759,7 +821,11 @@ class MatchController extends ChangeNotifier {
       wsKind: _PendingWsKind.actionResult,
       wsSend: () => _wsClient.sendPlayCard(card),
       restFallback: () async {
-        final resp = await _apiClient.playCard(state.matchId, card);
+        final resp = await _apiClient.playCard(
+          state.matchId,
+          card,
+          playerId: _onlinePlayerId,
+        );
         if (_disposed || generation != _matchSessionGeneration) {
           return;
         }
@@ -784,7 +850,10 @@ class MatchController extends ChangeNotifier {
       wsKind: _PendingWsKind.actionResult,
       wsSend: _wsClient.sendPass,
       restFallback: () async {
-        final resp = await _apiClient.passReussite(state.matchId);
+        final resp = await _apiClient.passReussite(
+          state.matchId,
+          playerId: _onlinePlayerId,
+        );
         if (_disposed || generation != _matchSessionGeneration) {
           return;
         }
@@ -804,7 +873,10 @@ class MatchController extends ChangeNotifier {
       wsKind: _PendingWsKind.state,
       wsSend: _wsClient.sendNextDeal,
       restFallback: () async {
-        final nextState = await _apiClient.nextDeal(state.matchId);
+        final nextState = await _apiClient.nextDeal(
+          state.matchId,
+          playerId: _onlinePlayerId,
+        );
         if (_disposed || generation != _matchSessionGeneration) {
           return;
         }
@@ -824,7 +896,10 @@ class MatchController extends ChangeNotifier {
       wsKind: _PendingWsKind.state,
       wsSend: _wsClient.sendGetState,
       restFallback: () async {
-        final fresh = await _apiClient.getMatchState(state.matchId);
+        final fresh = await _apiClient.getMatchState(
+          state.matchId,
+          playerId: _onlinePlayerId,
+        );
         if (_disposed || generation != _matchSessionGeneration) {
           return;
         }
@@ -1074,7 +1149,7 @@ class MatchController extends ChangeNotifier {
 
   Future<void> _connectWsBestEffort(String matchId) async {
     try {
-      await _wsClient.connect(matchId);
+      await _wsClient.connect(matchId, playerId: _onlinePlayerId);
       if (!_disposed) {
         _wsConnected = _wsClient.isConnected;
       }
@@ -1082,6 +1157,151 @@ class MatchController extends ChangeNotifier {
       if (!_disposed) {
         _wsConnected = false;
       }
+    }
+  }
+
+  void _startRoomSync(String roomId, String activePlayerId) {
+    _stopRoomSync();
+    final roomGen = _roomSessionGeneration;
+    _connectRoomWsBestEffort(roomId, roomGen, activePlayerId);
+    _roomPollTimer = Timer.periodic(_roomPollInterval, (_) {
+      unawaited(_pollWaitingRoom(roomId, roomGen, activePlayerId));
+    });
+  }
+
+  void _stopRoomSync() {
+    _roomSessionGeneration++;
+    _roomPollTimer?.cancel();
+    _roomPollTimer = null;
+    _roomWsConnected = false;
+    _roomPollInFlight = false;
+    unawaited(_roomWsSubscription?.cancel());
+    _roomWsSubscription = null;
+    final ch = _roomWsChannel;
+    _roomWsChannel = null;
+    if (ch != null) {
+      unawaited(ch.sink.close().catchError((_) {}));
+    }
+  }
+
+  void _connectRoomWsBestEffort(
+    String roomId,
+    int roomGen,
+    String activePlayerId,
+  ) {
+    try {
+      final uri = TafaronApiClient.buildRoomWebSocketUri(
+        _apiClient.baseUrl,
+        roomId,
+      );
+      final channel = _wsClient.channelFactory(uri);
+      _roomWsChannel = channel;
+      _roomWsSubscription = channel.stream.listen(
+        (raw) {
+          if (_disposed || roomGen != _roomSessionGeneration) {
+            return;
+          }
+          _handleRoomWsMessage(raw, roomGen, activePlayerId);
+        },
+        onError: (_) {
+          if (roomGen == _roomSessionGeneration) {
+            _roomWsConnected = false;
+          }
+        },
+        onDone: () {
+          if (roomGen == _roomSessionGeneration) {
+            _roomWsConnected = false;
+          }
+        },
+      );
+      unawaited(
+        channel.ready
+            .then((_) {
+              if (!_disposed && roomGen == _roomSessionGeneration) {
+                _roomWsConnected = true;
+              }
+            })
+            .catchError((_) {
+              if (roomGen == _roomSessionGeneration) {
+                _roomWsConnected = false;
+              }
+            }),
+      );
+    } catch (_) {
+      _roomWsConnected = false;
+    }
+  }
+
+  void _handleRoomWsMessage(Object? raw, int roomGen, String activePlayerId) {
+    if (_disposed || roomGen != _roomSessionGeneration) {
+      return;
+    }
+    try {
+      final dynamic decoded = raw is String
+          ? jsonDecode(raw)
+          : (raw is List<int> ? jsonDecode(utf8.decode(raw)) : raw);
+      if (decoded is! Map) {
+        return;
+      }
+      final map = decoded is Map<String, dynamic>
+          ? decoded
+          : decoded.map((k, v) => MapEntry(k.toString(), v));
+      final event = RoomWsEventModel.fromJson(map);
+      if (event.room != null) {
+        _currentRoom = event.room;
+      }
+      final matchId = event.matchId ?? event.room?.matchId;
+      if ((event.type == 'room_started' ||
+              (event.room?.hasMatchStarted ?? false)) &&
+          matchId != null &&
+          matchId.isNotEmpty) {
+        unawaited(
+          _attachToMatchInternal(matchId, onlinePlayerId: activePlayerId),
+        );
+        return;
+      }
+      _notifySafely();
+    } catch (_) {
+      // Ignore malformed room frames; polling fallback continues cleanly.
+    }
+  }
+
+  Future<void> _pollWaitingRoom(
+    String roomId,
+    int roomGen,
+    String activePlayerId,
+  ) async {
+    if (_disposed ||
+        roomGen != _roomSessionGeneration ||
+        _roomWsConnected ||
+        _roomPollInFlight ||
+        _actionInFlight) {
+      return;
+    }
+    final current = _currentRoom;
+    if (current == null || current.roomId != roomId || !current.isWaiting) {
+      return;
+    }
+
+    _roomPollInFlight = true;
+    try {
+      final fresh = await _apiClient.getRoom(roomId);
+      if (_disposed || roomGen != _roomSessionGeneration) {
+        return;
+      }
+      _currentRoom = fresh;
+      if (fresh.hasMatchStarted) {
+        await _attachToMatchInternal(
+          fresh.matchId!,
+          onlinePlayerId: activePlayerId,
+        );
+        return;
+      }
+      _notifySafely();
+    } catch (_) {
+      // Background polling errors do not overwrite user-visible errors.
+    } finally {
+      _roomPollInFlight = false;
     }
   }
 
@@ -1451,6 +1671,7 @@ class MatchController extends ChangeNotifier {
     _disposed = true;
     _intentionalWsDisconnect = true;
     _autoReconnectEligible = false;
+    _stopRoomSync();
     _cancelWsReconnectTimer();
     _cancelPendingWaiterWithFallback(shouldFallbackToRest: false);
     unawaited(_wsSubscription?.cancel());

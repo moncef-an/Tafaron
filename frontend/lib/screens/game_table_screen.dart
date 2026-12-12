@@ -1244,6 +1244,10 @@ class _GameTableScreenState extends State<GameTableScreen>
   }
 
   String _displayNameForSeat(int seat, MatchStateModel state, int humanPos) {
+    final mapped = state.playerNames[TafaronSeat.nameOf(seat)]?.trim();
+    if (mapped != null && mapped.isNotEmpty) {
+      return mapped;
+    }
     if (seat == humanPos && widget.humanPlayerName.trim().isNotEmpty) {
       return widget.humanPlayerName.trim();
     }

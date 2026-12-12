@@ -2790,5 +2790,154 @@ void main() {
         restController.dispose();
       }
     });
+
+    test('waiting room WebSocket room_started auto-attaches to 4-player match with player_id', () async {
+      expect(
+        TafaronApiClient.buildWebSocketUri(
+          'https://play.tafaron.example',
+          'm42',
+          playerId: 'p-south',
+        ),
+        Uri.parse(
+          'wss://play.tafaron.example/api/v1/matches/m42/ws?player_id=p-south',
+        ),
+      );
+      expect(
+        TafaronApiClient.buildRoomWebSocketUri(
+          'https://play.tafaron.example',
+          'room-99',
+        ),
+        Uri.parse('wss://play.tafaron.example/api/v1/rooms/room-99/ws'),
+      );
+
+      final connectedUris = <Uri>[];
+      late _FakeWebSocketChannel roomChannel;
+      late _FakeWebSocketChannel matchChannel;
+      final requestedMatchUrls = <Uri>[];
+
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/rooms/join') {
+          return _jsonResponse(<String, dynamic>{
+            'room_id': 'room-99',
+            'code': 'TAF999',
+            'visibility': 'private',
+            'status': 'waiting',
+            'mode': 'quick_6',
+            'host_player_id': 'p-host',
+            'max_players': 4,
+            'players': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'player_id': 'p-host',
+                'player_name': 'Alice',
+                'position': 0,
+                'is_host': true,
+              },
+              <String, dynamic>{
+                'player_id': 'p-south',
+                'player_name': 'Bob',
+                'position': 1,
+                'is_host': false,
+              },
+            ],
+          });
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/matches/match-online-99') {
+          requestedMatchUrls.add(request.url);
+          return _jsonResponse(<String, dynamic>{
+            'match_id': 'match-online-99',
+            'mode': 'quick_6',
+            'category': 'online',
+            'status': 'waiting_contract',
+            'total_deals': 6,
+            'current_deal': 1,
+            'current_series': 1,
+            'shuffler': 0,
+            'announcer': 1,
+            'human_position': 1,
+            'player_names': <String, String>{
+              'North': 'Alice',
+              'East': 'Bob',
+              'South': 'Claire',
+              'West': 'David',
+            },
+            'current_turn': 1,
+            'is_human_turn': false,
+            'must_pass': false,
+            'opponent_card_counts': <String, int>{
+              'North': 8,
+              'South': 8,
+              'West': 8,
+            },
+            'cumulative_scores': <String, int>{
+              'North': 0,
+              'East': 0,
+              'South': 0,
+              'West': 0,
+            },
+          });
+        }
+        return _jsonResponse(<String, dynamic>{'error': 'not_found'}, 404);
+      });
+
+      final wsClient = MatchWsClient(
+        baseUrl: 'http://localhost:8080',
+        channelFactory: (uri) {
+          connectedUris.add(uri);
+          if (uri.path.contains('/rooms/')) {
+            roomChannel = _FakeWebSocketChannel();
+            return roomChannel;
+          }
+          matchChannel = _FakeWebSocketChannel();
+          return matchChannel;
+        },
+      );
+
+      final controller = MatchController(
+        apiClient: TafaronApiClient(
+          baseUrl: 'http://localhost:8080',
+          httpClient: mockHttp,
+        ),
+        wsClient: wsClient,
+        roomPollInterval: const Duration(seconds: 30),
+      );
+      addTearDown(controller.dispose);
+
+      final joined = await controller.joinPrivateRoom(
+        code: 'TAF999',
+        playerId: 'p-south',
+        playerName: 'Bob',
+      );
+      expect(joined, isNotNull);
+      expect(connectedUris.last.path, '/api/v1/rooms/room-99/ws');
+
+      // Host starts the room -> RoomHub pushes room_started over Room WS.
+      roomChannel.pushJson(<String, dynamic>{
+        'type': 'room_started',
+        'match_id': 'match-online-99',
+        'room': <String, dynamic>{
+          'room_id': 'room-99',
+          'code': 'TAF999',
+          'visibility': 'private',
+          'status': 'started',
+          'mode': 'quick_6',
+          'host_player_id': 'p-host',
+          'max_players': 4,
+          'match_id': 'match-online-99',
+          'players': const <Map<String, dynamic>>[],
+        },
+      });
+
+      // Allow async _attachToMatchInternal to complete.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(controller.matchState?.matchId, 'match-online-99');
+      expect(controller.humanPosition, 1);
+      expect(controller.matchState?.playerNames['North'], 'Alice');
+      expect(requestedMatchUrls.single.queryParameters['player_id'], 'p-south');
+      expect(connectedUris.last.path, '/api/v1/matches/match-online-99/ws');
+      expect(connectedUris.last.queryParameters['player_id'], 'p-south');
+    });
   });
 }
