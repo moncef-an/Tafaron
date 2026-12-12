@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -13,8 +14,9 @@ import (
 
 // Dependencies holds initialized repositories and components for the server.
 type Dependencies struct {
-	StatsRepo   stats.Repository
-	HistoryRepo history.Repository
+	StatsRepo    stats.Repository
+	HistoryRepo  history.Repository
+	LifecycleCtx context.Context
 }
 
 const maxRequestBodyBytes = 64 * 1024 // 64 KB
@@ -32,12 +34,19 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(maxBodySizeMiddleware)
 	r.Use(corsMiddleware)
 
-	// Services
+	// Hubs & Services
+	roomHub := handler.NewRoomHub()
+	matchHub := handler.NewMatchHub()
+
 	rulesSvc := service.NewRulesService()
 	statsSvc := service.NewStatsService(deps.StatsRepo)
 	historySvc := service.NewHistoryService(deps.HistoryRepo)
 	matchSvc := service.NewMatchService(deps.StatsRepo, deps.HistoryRepo)
 	roomSvc := service.NewRoomService(matchSvc)
+	roomSvc.SetNotifier(roomHub)
+	if deps.LifecycleCtx != nil {
+		roomSvc.StartReaper(deps.LifecycleCtx)
+	}
 
 	// Handlers
 	healthH := handler.NewHealthHandler()
@@ -45,8 +54,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	statsH := handler.NewStatsHandler(statsSvc)
 	historyH := handler.NewHistoryHandler(historySvc)
 	matchH := handler.NewMatchHandler(matchSvc)
+	matchH.SetMatchHub(matchHub)
 	roomH := handler.NewRoomHandler(roomSvc)
-	wsH := handler.NewWSHandler(matchSvc)
+	wsH := handler.NewWSHandlerWithHubs(matchSvc, roomSvc, roomHub, matchHub)
 
 	// Routes
 	r.Route("/api/v1", func(api chi.Router) {
@@ -70,6 +80,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			rm.Get("/public", roomH.ListPublicRooms)
 			rm.Post("/join", roomH.JoinRoom)
 			rm.Get("/{room_id}", roomH.GetRoom)
+			rm.Get("/{room_id}/ws", wsH.ServeRoomWS)
 			rm.Post("/{room_id}/start", roomH.StartRoom)
 			rm.Post("/{room_id}/leave", roomH.LeaveRoom)
 		})

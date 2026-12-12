@@ -53,9 +53,13 @@ func main() {
 		historyRepo = history.NewMemoryRepository()
 	}
 
+	// Server run context for graceful shutdown and background reapers
+	serverCtx, serverStopCtx := context.WithCancel(context.Background())
+
 	router := server.NewRouter(server.Dependencies{
-		StatsRepo:   statsRepo,
-		HistoryRepo: historyRepo,
+		StatsRepo:    statsRepo,
+		HistoryRepo:  historyRepo,
+		LifecycleCtx: serverCtx,
 	})
 
 	srv := &http.Server{
@@ -67,9 +71,6 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
-
-	// Server run context for graceful shutdown
-	serverCtx, serverStopCtx := context.WithCancel(context.Background())
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
