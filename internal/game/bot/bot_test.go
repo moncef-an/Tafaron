@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"math/rand"
 	"testing"
 
@@ -536,5 +537,206 @@ func TestBots_AllowHeartLeadInAllContracts(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestExpertBot_TrackerCapturesPostBotPlaysAndRevealedVoids(t *testing.T) {
+	// Construct a deterministic 32-card deal where North (ExpertBot) leads Trèfle
+	// and South (acting after North) is void in Trèfle and sloughs Cœur.
+	g := setupTestGame(contract.LesPlis)
+	g.Players[player.North].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.Sept},
+		{Suit: card.Trefle, Rank: card.Roi},
+		{Suit: card.Carreau, Rank: card.Sept},
+		{Suit: card.Carreau, Rank: card.Huit},
+		{Suit: card.Carreau, Rank: card.Neuf},
+		{Suit: card.Pique, Rank: card.Sept},
+		{Suit: card.Pique, Rank: card.Huit},
+		{Suit: card.Pique, Rank: card.Neuf},
+	}
+	g.Players[player.East].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.Huit},
+		{Suit: card.Trefle, Rank: card.Dame},
+		{Suit: card.Carreau, Rank: card.Dix},
+		{Suit: card.Carreau, Rank: card.Valet},
+		{Suit: card.Coeur, Rank: card.Sept},
+		{Suit: card.Coeur, Rank: card.Huit},
+		{Suit: card.Pique, Rank: card.Dix},
+		{Suit: card.Pique, Rank: card.Valet},
+	}
+	g.Players[player.South].Hand = deck.Hand{
+		// Void in Trèfle!
+		{Suit: card.Coeur, Rank: card.Neuf},
+		{Suit: card.Coeur, Rank: card.Dix},
+		{Suit: card.Coeur, Rank: card.Valet},
+		{Suit: card.Coeur, Rank: card.Dame},
+		{Suit: card.Carreau, Rank: card.Dame},
+		{Suit: card.Carreau, Rank: card.Roi},
+		{Suit: card.Pique, Rank: card.Dame},
+		{Suit: card.Pique, Rank: card.Roi},
+	}
+	g.Players[player.West].Hand = deck.Hand{
+		{Suit: card.Trefle, Rank: card.Neuf},
+		{Suit: card.Trefle, Rank: card.Dix},
+		{Suit: card.Trefle, Rank: card.Valet},
+		{Suit: card.Trefle, Rank: card.As},
+		{Suit: card.Coeur, Rank: card.Roi},
+		{Suit: card.Coeur, Rank: card.As},
+		{Suit: card.Carreau, Rank: card.As},
+		{Suit: card.Pique, Rank: card.As},
+	}
+	g.CurrentTurn = player.North
+
+	botNorth := newExpertBot(botConfig{seed: 11, numSimulations: 10, maxDepth: 2})
+
+	// Trick 1: North plays 7♣ (using ExpertBot), then East, South (discards 9♥ revealing Trèfle void), West (wins with A♣)
+	nCard := card.Card{Suit: card.Trefle, Rank: card.Sept}
+	if _, err := botNorth.SelectAction(g, player.North); err != nil {
+		t.Fatalf("North SelectAction failed: %v", err)
+	}
+	if err := g.PlayCard(player.North, nCard); err != nil {
+		t.Fatalf("North PlayCard failed: %v", err)
+	}
+	eCard := card.Card{Suit: card.Trefle, Rank: card.Huit}
+	sCard := card.Card{Suit: card.Coeur, Rank: card.Neuf}
+	wCard := card.Card{Suit: card.Trefle, Rank: card.As}
+	for _, move := range []struct {
+		pos player.Position
+		c   card.Card
+	}{
+		{player.East, eCard},
+		{player.South, sCard},
+		{player.West, wCard},
+	} {
+		if err := g.PlayCard(move.pos, move.c); err != nil {
+			t.Fatalf("Trick 1 PlayCard(%v, %v) failed: %v", move.pos, move.c, err)
+		}
+	}
+
+	if g.TricksCompleted != 1 || len(g.CompletedTricks) != 1 {
+		t.Fatalf("expected 1 completed trick, got TricksCompleted=%d CompletedTricks=%d", g.TricksCompleted, len(g.CompletedTricks))
+	}
+
+	// Trick 2: West leads A♠ before North acts.
+	w2Card := card.Card{Suit: card.Pique, Rank: card.As}
+	if err := g.PlayCard(player.West, w2Card); err != nil {
+		t.Fatalf("Trick 2 West lead failed: %v", err)
+	}
+
+	// North acts in Trick 2: SyncFromGame must pick up ALL Trick 1 post-bot cards & South's Trèfle void.
+	if _, err := botNorth.SelectAction(g, player.North); err != nil {
+		t.Fatalf("North Trick 2 SelectAction failed: %v", err)
+	}
+
+	tr := botNorth.Tracker()
+	for _, played := range []card.Card{nCard, eCard, sCard, wCard, w2Card} {
+		if !tr.PlayedCards[played] {
+			t.Fatalf("expected tracker PlayedCards to contain %v from Trick 1/2", played)
+		}
+	}
+	if !tr.IsVoid(player.South, card.Trefle) {
+		t.Fatalf("expected tracker to deduce South is void in Trèfle from Trick 1 discard")
+	}
+
+	// SampleWorld must never include any played card and must satisfy exact hand sizes & South's void.
+	world, err := tr.SampleWorld(g, player.North, rand.New(rand.NewSource(99)))
+	if err != nil {
+		t.Fatalf("SampleWorld failed: %v", err)
+	}
+
+	seenSampled := make(map[card.Card]bool, 32)
+	for _, p := range []player.Position{player.North, player.East, player.South, player.West} {
+		if len(world[p]) != len(g.Players[p].Hand) {
+			t.Fatalf("expected sampled hand len %d for %v, got %d", len(g.Players[p].Hand), p, len(world[p]))
+		}
+		for _, c := range world[p] {
+			if tr.PlayedCards[c] {
+				t.Fatalf("SampleWorld leaked played card %v into %v's hand", c, p)
+			}
+			if p == player.South && c.Suit == card.Trefle {
+				t.Fatalf("SampleWorld dealt Trèfle %v to void South", c)
+			}
+			if seenSampled[c] {
+				t.Fatalf("SampleWorld duplicated card %v", c)
+			}
+			seenSampled[c] = true
+		}
+	}
+}
+
+func TestTracker_SampleWorldConsistencyAcrossFullEightTrickDeal(t *testing.T) {
+	g := setupTestGame(contract.Salade)
+	d := deck.NewDeck()
+	if err := g.DealCards(d); err != nil {
+		t.Fatalf("DealCards failed: %v", err)
+	}
+	g.CurrentTurn = player.North
+
+	bots := [4]*ExpertBot{
+		newExpertBot(botConfig{seed: 1, numSimulations: 5, maxDepth: 1}),
+		newExpertBot(botConfig{seed: 2, numSimulations: 5, maxDepth: 1}),
+		newExpertBot(botConfig{seed: 3, numSimulations: 5, maxDepth: 1}),
+		newExpertBot(botConfig{seed: 4, numSimulations: 5, maxDepth: 1}),
+	}
+	rng := rand.New(rand.NewSource(123))
+
+	for g.Status == game.Playing {
+		turn := g.CurrentTurn
+		b := bots[turn]
+		act, err := b.SelectAction(g, turn)
+		if err != nil {
+			t.Fatalf("SelectAction failed at trick %d: %v", g.TricksCompleted, err)
+		}
+
+		world, err := b.Tracker().SampleWorld(g, turn, rng)
+		if err != nil {
+			t.Fatalf("SampleWorld failed at trick %d: %v", g.TricksCompleted, err)
+		}
+
+		// Verify 32-card conservation: PlayedCards + world[0..3] == 32 unique cards
+		seen := make(map[card.Card]bool, 32)
+		for pc := range b.Tracker().PlayedCards {
+			seen[pc] = true
+		}
+		for i := 0; i < 4; i++ {
+			if len(world[i]) != len(g.Players[i].Hand) {
+				t.Fatalf("hand count mismatch at seat %d: got %d, want %d", i, len(world[i]), len(g.Players[i].Hand))
+			}
+			for _, c := range world[i] {
+				if b.Tracker().PlayedCards[c] {
+					t.Fatalf("sampled already-played card %v at trick %d", c, g.TricksCompleted)
+				}
+				if seen[c] {
+					t.Fatalf("duplicate card %v across sampled world at trick %d", c, g.TricksCompleted)
+				}
+				seen[c] = true
+			}
+		}
+		if len(seen) != 32 {
+			t.Fatalf("expected 32 total cards accounted for, got %d at trick %d", len(seen), g.TricksCompleted)
+		}
+
+		if err := g.PlayCard(turn, act.Card); err != nil {
+			t.Fatalf("PlayCard failed at trick %d: %v", g.TricksCompleted, err)
+		}
+	}
+}
+
+func TestTracker_SampleWorldErrorsWhenUnseenBelowTotalNeeded(t *testing.T) {
+	tr := NewTracker()
+	g := setupTestGame(contract.LesPlis)
+	// Mark 30 cards played while opponents still claim to hold 3 cards -> impossible
+	d := deck.NewDeck()
+	for i := 0; i < 30; i++ {
+		tr.PlayedCards[d[i]] = true
+	}
+	g.Players[player.North].Hand = deck.Hand{d[30]}
+	g.Players[player.East].Hand = deck.Hand{d[31]}
+	g.Players[player.South].Hand = deck.Hand{d[0]}
+	g.Players[player.West].Hand = deck.Hand{d[1]}
+
+	_, err := tr.SampleWorld(g, player.North, rand.New(rand.NewSource(7)))
+	if !errors.Is(err, ErrSamplingImpossible) {
+		t.Fatalf("expected ErrSamplingImpossible, got %v", err)
 	}
 }

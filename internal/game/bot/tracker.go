@@ -2,9 +2,11 @@ package bot
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 
 	"github.com/moncef-an/Tafaron/internal/game/card"
+	"github.com/moncef-an/Tafaron/internal/game/contract"
 	"github.com/moncef-an/Tafaron/internal/game/deck"
 	"github.com/moncef-an/Tafaron/internal/game/game"
 	"github.com/moncef-an/Tafaron/internal/game/player"
@@ -54,30 +56,59 @@ func (t *Tracker) ObservePlay(pos player.Position, c card.Card, leadSuit card.Su
 	}
 }
 
-// SyncFromGame syncs the tracker with the visible cards in the current trick and hand.
+// SyncFromGame syncs the tracker with all completed tricks, the active trick,
+// and any open Réussite sequences in g.
 func (t *Tracker) SyncFromGame(g *game.Game, myPos player.Position) {
 	if g == nil || !myPos.IsValid() {
 		return
 	}
 
-	// Record cards currently on the table in this trick
-	leadSuit := g.CurrentTrick.LeadSuit
-	count := g.CurrentTrick.CardsCount
+	// If a new deal started without an explicit Reset(), previously played cards
+	// can collide with our fresh hand; reset stale deal state automatically.
+	for _, c := range g.Players[myPos].Hand {
+		if t.PlayedCards[c] {
+			t.Reset()
+			break
+		}
+	}
+
+	// Record all completed tricks from earlier in the deal (including post-bot plays)
+	for _, completed := range g.CompletedTricks {
+		t.observeTrick(completed)
+	}
+
+	// Record cards currently on the table in the active trick
+	t.observeTrick(g.CurrentTrick)
+
+	// In Réussite, any card already placed on the domino board is seen/played
+	if g.CurrentContract == contract.Reussite && g.ReussiteBoard.IsOpened {
+		for s := 0; s < 4; s++ {
+			seq := g.ReussiteBoard.Suits[s]
+			if !seq.IsOpen {
+				continue
+			}
+			for r := seq.LowRank; r <= seq.HighRank; r++ {
+				t.PlayedCards[card.Card{Suit: card.Suit(s), Rank: r}] = true
+			}
+		}
+	}
+}
+
+func (t *Tracker) observeTrick(tr game.Trick) {
+	leadSuit := tr.LeadSuit
+	count := tr.CardsCount
 	if count < 0 {
 		count = 0
 	}
-	if count > len(g.CurrentTrick.Cards) {
-		count = len(g.CurrentTrick.Cards)
+	if count > len(tr.Cards) {
+		count = len(tr.Cards)
+	}
+	if count > 0 && !leadSuit.IsValid() {
+		leadSuit = tr.Cards[0].Card.Suit
 	}
 	for i := 0; i < count; i++ {
-		pc := g.CurrentTrick.Cards[i]
-		t.PlayedCards[pc.Card] = true
-		if i > 0 && pc.Card.Suit != leadSuit && pc.Position.IsValid() {
-			if t.Voids[pc.Position] == nil {
-				t.Voids[pc.Position] = make(map[card.Suit]bool, 4)
-			}
-			t.Voids[pc.Position][leadSuit] = true
-		}
+		pc := tr.Cards[i]
+		t.ObservePlay(pc.Position, pc.Card, leadSuit, i == 0)
 	}
 }
 
@@ -102,6 +133,9 @@ func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Ran
 		return world, errors.New("rng cannot be nil")
 	}
 
+	// Ensure tracker reflects all completed tricks, active trick, and Réussite board
+	t.SyncFromGame(g, myPos)
+
 	// My own hand is known with certainty
 	myHand := make(deck.Hand, len(g.Players[myPos].Hand))
 	copy(myHand, g.Players[myPos].Hand)
@@ -115,16 +149,6 @@ func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Ran
 	}
 	for c := range t.PlayedCards {
 		seen[c] = true
-	}
-	trickCount := g.CurrentTrick.CardsCount
-	if trickCount < 0 {
-		trickCount = 0
-	}
-	if trickCount > len(g.CurrentTrick.Cards) {
-		trickCount = len(g.CurrentTrick.Cards)
-	}
-	for i := 0; i < trickCount; i++ {
-		seen[g.CurrentTrick.Cards[i].Card] = true
 	}
 
 	var unseen []card.Card
@@ -152,9 +176,16 @@ func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Ran
 		}
 	}
 
-	if totalNeeded != len(unseen) {
-		// Fallback: match counts if hands were already modified
-		unseen = unseen[:min(len(unseen), totalNeeded)]
+	if len(unseen) < totalNeeded {
+		return world, fmt.Errorf("%w: unseen=%d totalNeeded=%d", ErrSamplingImpossible, len(unseen), totalNeeded)
+	}
+	if len(unseen) > totalNeeded {
+		// Synthetic partial-hand test case where fewer than 32 cards were dealt:
+		// shuffle unseen candidates before sizing down so suits are not biased.
+		rng.Shuffle(len(unseen), func(i, j int) {
+			unseen[i], unseen[j] = unseen[j], unseen[i]
+		})
+		unseen = unseen[:totalNeeded]
 	}
 
 	// If no unseen cards remain, assignment is trivial
@@ -227,11 +258,4 @@ func (t *Tracker) SampleWorld(g *game.Game, myPos player.Position, rng *rand.Ran
 	}
 
 	return world, nil
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
