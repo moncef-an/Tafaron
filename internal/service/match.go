@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ const (
 var (
 	ErrMatchNotFound      = errors.New("active match not found")
 	ErrNotYourTurn        = errors.New("it is not your turn")
+	ErrPlayerNotInMatch   = errors.New("player is not seated in this match")
 	ErrTooManyActiveGames = errors.New("server active match capacity reached")
 )
 
@@ -39,11 +41,40 @@ type activeSession struct {
 	mu           sync.Mutex
 	match        *match.Match
 	category     stats.GameCategory
-	humanPos     player.Position
-	humanID      string
-	humanName    string
+	isOnline     bool
+	defaultPos   player.Position
+	defaultID    string
+	playerSeats  map[string]player.Position // player_id -> seat (0..3)
+	playerIDs    [4]string
+	playerNames  [4]string
 	startedAt    time.Time
 	lastActivity time.Time
+}
+
+func (sess *activeSession) resolvePosition(playerID string, requireMember bool) (player.Position, bool, error) {
+	pid := strings.TrimSpace(playerID)
+	if !sess.isOnline {
+		if pid != "" {
+			if pos, ok := sess.playerSeats[pid]; ok {
+				return pos, true, nil
+			}
+		}
+		return sess.defaultPos, true, nil
+	}
+
+	if pid == "" {
+		if requireMember {
+			return 0, false, ErrPlayerNotInMatch
+		}
+		// Observer view (for anonymous GET /matches/{id} status checks)
+		return 0, false, nil
+	}
+
+	pos, ok := sess.playerSeats[pid]
+	if !ok {
+		return 0, false, ErrPlayerNotInMatch
+	}
+	return pos, true, nil
 }
 
 // MatchService manages match lifecycles and interactions.
@@ -97,21 +128,60 @@ func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchReque
 	// Build 4 players and bots
 	var players [4]player.Player
 	var bots [4]bot.Bot
+	var playerIDs [4]string
+	var playerNames [4]string
+	playerSeats := make(map[string]player.Position, 4)
 
-	names := [4]string{"North", "East", "South", "West"}
-	for i := 0; i < 4; i++ {
-		pos := player.Position(i)
-		if pos == humanPos {
-			players[i] = player.NewPlayer(pos, "human-1", humanName)
-			bots[i] = nil
-		} else {
-			botName := fmt.Sprintf("%s (Bot)", names[i])
-			players[i] = player.NewPlayer(pos, fmt.Sprintf("bot-%d", i), botName)
-			b, err := bot.NewBot(diff)
-			if err != nil {
-				return nil, fmt.Errorf("create bot: %w", err)
+	isOnline := len(req.OnlinePlayers) == 4
+	if isOnline {
+		category = stats.CategoryOnline
+		if req.Category != "" && stats.GameCategory(req.Category).IsValid() {
+			category = stats.GameCategory(req.Category)
+		}
+		for i := 0; i < 4; i++ {
+			rp := req.OnlinePlayers[i]
+			pos := player.Position(rp.Position)
+			if !pos.IsValid() {
+				pos = player.Position(i)
 			}
-			bots[i] = b
+			pid := strings.TrimSpace(rp.PlayerID)
+			if pid == "" {
+				pid = fmt.Sprintf("player-%d", i)
+			}
+			pname := sanitizePlayerName(rp.PlayerName)
+			players[pos] = player.NewPlayer(pos, pid, pname)
+			bots[pos] = nil
+			playerIDs[pos] = pid
+			playerNames[pos] = pname
+			playerSeats[pid] = pos
+		}
+		humanPos = player.North
+	} else {
+		names := [4]string{"North", "East", "South", "West"}
+		for i := 0; i < 4; i++ {
+			pos := player.Position(i)
+			if pos == humanPos {
+				pid := strings.TrimSpace(req.PlayerID)
+				if pid == "" {
+					pid = "human-1"
+				}
+				players[i] = player.NewPlayer(pos, pid, humanName)
+				bots[i] = nil
+				playerIDs[i] = pid
+				playerNames[i] = humanName
+				playerSeats[pid] = pos
+			} else {
+				botName := fmt.Sprintf("%s (Bot)", names[i])
+				botID := fmt.Sprintf("bot-%d", i)
+				players[i] = player.NewPlayer(pos, botID, botName)
+				playerIDs[i] = botID
+				playerNames[i] = botName
+				b, err := bot.NewBot(diff)
+				if err != nil {
+					return nil, fmt.Errorf("create bot: %w", err)
+				}
+				bots[i] = b
+			}
 		}
 	}
 
@@ -134,22 +204,27 @@ func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchReque
 	session := &activeSession{
 		match:        m,
 		category:     category,
-		humanPos:     humanPos,
-		humanID:      "human-1",
-		humanName:    humanName,
+		isOnline:     isOnline,
+		defaultPos:   humanPos,
+		defaultID:    playerIDs[humanPos],
+		playerSeats:  playerSeats,
+		playerIDs:    playerIDs,
+		playerNames:  playerNames,
 		startedAt:    now,
 		lastActivity: now,
 	}
 
-	// If the announcer on deal 1 is a bot, auto-select contract
-	announcer := m.CurrentAnnouncer()
-	if announcer != humanPos {
-		if _, err := m.AutoSelectContract(); err != nil {
-			return nil, fmt.Errorf("bot auto-select contract: %w", err)
-		}
-		// If deal is in progress, execute bots until human turn
-		if _, err := m.StepBotTurns(); err != nil {
-			return nil, fmt.Errorf("step bot turns: %w", err)
+	// In single-player offline mode, if the announcer on deal 1 is a bot, auto-select contract
+	if !isOnline {
+		announcer := m.CurrentAnnouncer()
+		if announcer != humanPos {
+			if _, err := m.AutoSelectContract(); err != nil {
+				return nil, fmt.Errorf("bot auto-select contract: %w", err)
+			}
+			// If deal is in progress, execute bots until human turn
+			if _, err := m.StepBotTurns(); err != nil {
+				return nil, fmt.Errorf("step bot turns: %w", err)
+			}
 		}
 	}
 
@@ -162,11 +237,16 @@ func (s *MatchService) CreateMatch(ctx context.Context, req dto.CreateMatchReque
 	s.sessions[matchID] = session
 	s.mu.Unlock()
 
-	return s.buildStateResponse(session), nil
+	return s.buildStateResponse(session, humanPos, !isOnline), nil
 }
 
-// GetMatchState returns the visible state of the match for the human player.
+// GetMatchState returns the visible state of the match for the default/observer player.
 func (s *MatchService) GetMatchState(ctx context.Context, matchID string) (*dto.MatchStateResponse, error) {
+	return s.GetMatchStateForPlayer(ctx, matchID, "")
+}
+
+// GetMatchStateForPlayer returns the seat-scoped state of the match for the specified playerID.
+func (s *MatchService) GetMatchStateForPlayer(_ context.Context, matchID, playerID string) (*dto.MatchStateResponse, error) {
 	s.mu.RLock()
 	session, ok := s.sessions[matchID]
 	s.mu.RUnlock()
@@ -178,11 +258,21 @@ func (s *MatchService) GetMatchState(ctx context.Context, matchID string) (*dto.
 	defer session.mu.Unlock()
 	session.lastActivity = time.Now()
 
-	return s.buildStateResponse(session), nil
+	pos, revealHand, err := session.resolvePosition(playerID, false)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.buildStateResponse(session, pos, revealHand), nil
 }
 
 // SelectContract selects a contract when it is the human announcer's turn.
 func (s *MatchService) SelectContract(ctx context.Context, matchID string, req dto.SelectContractRequest) (*dto.PlayActionResponse, error) {
+	return s.SelectContractForPlayer(ctx, matchID, req.PlayerID, req)
+}
+
+// SelectContractForPlayer selects a contract on behalf of playerID.
+func (s *MatchService) SelectContractForPlayer(ctx context.Context, matchID, playerID string, req dto.SelectContractRequest) (*dto.PlayActionResponse, error) {
 	s.mu.RLock()
 	session, ok := s.sessions[matchID]
 	s.mu.RUnlock()
@@ -193,25 +283,32 @@ func (s *MatchService) SelectContract(ctx context.Context, matchID string, req d
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	session.lastActivity = time.Now()
+
+	pos, _, err := session.resolvePosition(playerID, true)
+	if err != nil {
+		return nil, err
+	}
 
 	c, err := parseContract(req.Contract)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := session.match.SelectContract(session.humanPos, c); err != nil {
+	if err := session.match.SelectContract(pos, c); err != nil {
 		return nil, fmt.Errorf("select contract: %w", err)
 	}
 
-	// If not human's turn to play (e.g. not leader), step bots
+	// If offline single-player and not human's turn to play, step bots
 	var botEvents []dto.BotEventDTO
-	g := session.match.CurrentGame()
-	if g != nil && g.Status == game.Playing && g.CurrentTurn != session.humanPos {
-		events, err := s.runBotsAndCollect(session)
-		if err != nil {
-			return nil, err
+	if !session.isOnline {
+		g := session.match.CurrentGame()
+		if g != nil && g.Status == game.Playing && g.CurrentTurn != session.defaultPos {
+			events, err := s.runBotsAndCollect(session)
+			if err != nil {
+				return nil, err
+			}
+			botEvents = events
 		}
-		botEvents = events
 	}
 
 	s.checkDealAndMatchCompletion(ctx, session)
@@ -220,12 +317,17 @@ func (s *MatchService) SelectContract(ctx context.Context, matchID string, req d
 		Success:    true,
 		Action:     fmt.Sprintf("Contract %s selected", c.String()),
 		BotEvents:  botEvents,
-		MatchState: *s.buildStateResponse(session),
+		MatchState: *s.buildStateResponse(session, pos, true),
 	}, nil
 }
 
-// PlayAction plays a card or passes for the human player, then runs subsequent bot turns.
+// PlayAction plays a card or passes for the human player, then runs subsequent bot turns if offline.
 func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.PlayActionRequest) (*dto.PlayActionResponse, error) {
+	return s.PlayActionForPlayer(ctx, matchID, req.PlayerID, req)
+}
+
+// PlayActionForPlayer plays a card or passes on behalf of playerID.
+func (s *MatchService) PlayActionForPlayer(ctx context.Context, matchID, playerID string, req dto.PlayActionRequest) (*dto.PlayActionResponse, error) {
 	s.mu.RLock()
 	session, ok := s.sessions[matchID]
 	s.mu.RUnlock()
@@ -237,12 +339,17 @@ func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.P
 	defer session.mu.Unlock()
 	session.lastActivity = time.Now()
 
+	pos, _, err := session.resolvePosition(playerID, true)
+	if err != nil {
+		return nil, err
+	}
+
 	g := session.match.CurrentGame()
 	if g == nil || g.Status != game.Playing {
 		return nil, errors.New("no active deal in progress")
 	}
 
-	if g.CurrentTurn != session.humanPos {
+	if g.CurrentTurn != pos {
 		return nil, ErrNotYourTurn
 	}
 
@@ -252,7 +359,7 @@ func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.P
 		if g.CurrentContract != contract.Reussite {
 			return nil, errors.New("pass is only valid in Réussite contract")
 		}
-		if err := session.match.PlayTurn(session.humanPos, bot.BotAction{Type: bot.ActionPassReussite}); err != nil {
+		if err := session.match.PlayTurn(pos, bot.BotAction{Type: bot.ActionPassReussite}); err != nil {
 			return nil, fmt.Errorf("pass error: %w", err)
 		}
 		actionDesc = "Passed"
@@ -277,16 +384,20 @@ func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.P
 			act = bot.BotAction{Type: bot.ActionPlayCard, Card: playedCard}
 		}
 
-		if err := session.match.PlayTurn(session.humanPos, act); err != nil {
+		if err := session.match.PlayTurn(pos, act); err != nil {
 			return nil, fmt.Errorf("play error: %w", err)
 		}
 		actionDesc = fmt.Sprintf("Played %s", playedCard.ShortString())
 	}
 
-	// Now drive bots until human's turn again or deal ends
-	botEvents, err := s.runBotsAndCollect(session)
-	if err != nil {
-		return nil, err
+	// Now drive bots until human's turn again or deal ends (offline single-player only)
+	var botEvents []dto.BotEventDTO
+	if !session.isOnline {
+		events, err := s.runBotsAndCollect(session)
+		if err != nil {
+			return nil, err
+		}
+		botEvents = events
 	}
 
 	s.checkDealAndMatchCompletion(ctx, session)
@@ -295,12 +406,17 @@ func (s *MatchService) PlayAction(ctx context.Context, matchID string, req dto.P
 		Success:    true,
 		Action:     actionDesc,
 		BotEvents:  botEvents,
-		MatchState: *s.buildStateResponse(session),
+		MatchState: *s.buildStateResponse(session, pos, true),
 	}, nil
 }
 
 // NextDeal advances to the next deal of the match.
 func (s *MatchService) NextDeal(ctx context.Context, matchID string) (*dto.MatchStateResponse, error) {
+	return s.NextDealForPlayer(ctx, matchID, "")
+}
+
+// NextDealForPlayer advances to the next deal and returns the seat-scoped view for playerID.
+func (s *MatchService) NextDealForPlayer(ctx context.Context, matchID, playerID string) (*dto.MatchStateResponse, error) {
 	s.mu.RLock()
 	session, ok := s.sessions[matchID]
 	s.mu.RUnlock()
@@ -312,6 +428,11 @@ func (s *MatchService) NextDeal(ctx context.Context, matchID string) (*dto.Match
 	defer session.mu.Unlock()
 	session.lastActivity = time.Now()
 
+	pos, revealHand, err := session.resolvePosition(playerID, false)
+	if err != nil {
+		return nil, err
+	}
+
 	if session.match.Status() == match.MatchFinished {
 		return nil, match.ErrMatchFinished
 	}
@@ -322,32 +443,37 @@ func (s *MatchService) NextDeal(ctx context.Context, matchID string) (*dto.Match
 
 	if session.match.Status() == match.MatchFinished {
 		s.checkDealAndMatchCompletion(ctx, session)
-		return s.buildStateResponse(session), nil
+		return s.buildStateResponse(session, pos, revealHand), nil
 	}
 
-	// If announcer is a bot on this fresh deal, auto-select contract
-	announcer := session.match.CurrentAnnouncer()
-	if announcer != session.humanPos {
-		if _, err := session.match.AutoSelectContract(); err != nil {
-			return nil, fmt.Errorf("bot auto-select contract: %w", err)
-		}
-		// Run bots until human's turn
-		if _, err := session.match.StepBotTurns(); err != nil {
-			return nil, fmt.Errorf("step bots: %w", err)
+	// If offline single-player and announcer is a bot on this fresh deal, auto-select contract
+	if !session.isOnline {
+		announcer := session.match.CurrentAnnouncer()
+		if announcer != session.defaultPos {
+			if _, err := session.match.AutoSelectContract(); err != nil {
+				return nil, fmt.Errorf("bot auto-select contract: %w", err)
+			}
+			// Run bots until human's turn
+			if _, err := session.match.StepBotTurns(); err != nil {
+				return nil, fmt.Errorf("step bots: %w", err)
+			}
 		}
 	}
 
 	s.checkDealAndMatchCompletion(ctx, session)
-	return s.buildStateResponse(session), nil
+	return s.buildStateResponse(session, pos, revealHand), nil
 }
 
 func (s *MatchService) runBotsAndCollect(session *activeSession) ([]dto.BotEventDTO, error) {
+	if session.isOnline {
+		return nil, nil
+	}
 	var events []dto.BotEventDTO
 	g := session.match.CurrentGame()
 
 	for g != nil && g.Status == game.Playing {
 		curr := g.CurrentTurn
-		if curr == session.humanPos {
+		if curr == session.defaultPos {
 			break
 		}
 
@@ -439,24 +565,41 @@ func (s *MatchService) persistFinishedMatch(ctx context.Context, session *active
 		})
 	}
 
-	// Save to history repository
-	_ = s.historyRepo.SaveMatch(ctx, record)
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 
-	// Save human stats to statistics repository
-	humanScore := 0
-	isWinner := false
+	// Save to history repository
+	if err := s.historyRepo.SaveMatch(persistCtx, record); err != nil {
+		slog.Error("failed to save finished match history", "match_id", m.ID(), "error", err)
+	}
+
+	// Save stats for all human participants
 	for _, r := range rankings {
-		if r.Position == session.humanPos {
-			humanScore = r.Score
-			isWinner = r.PlayerID == winner.PlayerID
-			break
+		isHumanSeat := session.isOnline || r.Position == session.defaultPos
+		if !isHumanSeat {
+			continue
+		}
+		pid := r.PlayerID
+		if !session.isOnline {
+			pid = session.defaultID
+		}
+		isWinner := r.PlayerID == winner.PlayerID
+		if err := s.statsRepo.RecordMatchOutcome(persistCtx, pid, session.category, isWinner, r.Score, m.TotalDeals()); err != nil {
+			slog.Error("failed to record player match stats", "match_id", m.ID(), "player_id", pid, "error", err)
 		}
 	}
-	_ = s.statsRepo.RecordMatchOutcome(ctx, session.humanID, session.category, isWinner, humanScore, m.TotalDeals())
 }
 
-func (s *MatchService) buildStateResponse(session *activeSession) *dto.MatchStateResponse {
+func (s *MatchService) buildStateResponse(session *activeSession, viewerPos player.Position, revealHand bool) *dto.MatchStateResponse {
 	m := session.match
+	posNames := [4]string{"North", "East", "South", "West"}
+	playerNames := make(map[string]string, 4)
+	for i := 0; i < 4; i++ {
+		if session.playerNames[i] != "" {
+			playerNames[posNames[i]] = session.playerNames[i]
+		}
+	}
+
 	resp := &dto.MatchStateResponse{
 		MatchID:            m.ID(),
 		Mode:               m.Mode().String(),
@@ -465,11 +608,12 @@ func (s *MatchService) buildStateResponse(session *activeSession) *dto.MatchStat
 		CurrentDeal:        m.CurrentDealNumber(),
 		CurrentSeries:      m.CurrentSeriesNumber(),
 		Announcer:          int(m.CurrentAnnouncer()),
+		HumanPosition:      int(viewerPos),
+		PlayerNames:        playerNames,
 		CumulativeScores:   make(map[string]int, 4),
 		OpponentCardCounts: make(map[string]int, 3),
 	}
 
-	posNames := [4]string{"North", "East", "South", "West"}
 	g := m.CurrentGame()
 
 	if m.Status() == match.MatchFinished {
@@ -526,31 +670,32 @@ func (s *MatchService) buildStateResponse(session *activeSession) *dto.MatchStat
 
 	// Turns & Hands
 	resp.CurrentTurn = int(g.CurrentTurn)
-	resp.IsHumanTurn = g.CurrentTurn == session.humanPos && g.Status == game.Playing
+	resp.IsHumanTurn = revealHand && g.CurrentTurn == viewerPos && g.Status == game.Playing
 
-	// Human hand
-	humanHand := g.Players[session.humanPos].Hand
-	resp.HumanHand = make([]dto.CardDTO, len(humanHand))
-	for i, c := range humanHand {
-		resp.HumanHand[i] = CardToDTO(c)
-	}
-
-	// Legal plays if human's turn
-	if resp.IsHumanTurn {
-		legal := g.GetLegalPlays(session.humanPos)
-		resp.LegalPlays = make([]dto.CardDTO, len(legal))
-		for i, c := range legal {
-			resp.LegalPlays[i] = CardToDTO(c)
+	// Seat-scoped hand and legal plays
+	if revealHand {
+		humanHand := g.Players[viewerPos].Hand
+		resp.HumanHand = make([]dto.CardDTO, len(humanHand))
+		for i, c := range humanHand {
+			resp.HumanHand[i] = CardToDTO(c)
 		}
-		if g.CurrentContract == contract.Reussite && len(legal) == 0 {
-			resp.MustPass = true
+
+		if resp.IsHumanTurn {
+			legal := g.GetLegalPlays(viewerPos)
+			resp.LegalPlays = make([]dto.CardDTO, len(legal))
+			for i, c := range legal {
+				resp.LegalPlays[i] = CardToDTO(c)
+			}
+			if g.CurrentContract == contract.Reussite && len(legal) == 0 {
+				resp.MustPass = true
+			}
 		}
 	}
 
 	// Opponent card counts
 	for i := 0; i < 4; i++ {
 		pos := player.Position(i)
-		if pos != session.humanPos {
+		if pos != viewerPos {
 			resp.OpponentCardCounts[posNames[i]] = len(g.Players[i].Hand)
 		}
 	}
